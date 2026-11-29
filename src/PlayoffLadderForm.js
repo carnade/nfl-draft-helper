@@ -22,8 +22,7 @@ import './PlayoffLadderForm.css';
 // in week 12 for week 15 qualifies whoever is leading then rather than whoever
 // is leading today.
 
-function PlayoffLadderForm({ leagues, baseUrl, onBack, onCreated }) {
-  const [name, setName] = useState('');
+function PlayoffLadderForm({ name, leagues, baseUrl, onBack, onCreated }) {
   const [startWeek, setStartWeek] = useState(DEFAULT_START_WEEK);
   const [numWeeks, setNumWeeks] = useState(() =>
     Math.min(4, maxWeeksFrom(DEFAULT_START_WEEK))
@@ -96,21 +95,6 @@ function PlayoffLadderForm({ leagues, baseUrl, onBack, onCreated }) {
 
   return (
     <div className="ply-setup">
-      <div className="ply-section">
-        <label className="ply-label" htmlFor="ply-name">
-          Playoff name
-        </label>
-        <input
-          id="ply-name"
-          className="ply-input"
-          type="text"
-          value={name}
-          maxLength={60}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. The Big Playoff"
-        />
-      </div>
-
       <div className="ply-section">
         <span className="ply-label">Leagues</span>
         <div className="ply-leagues">

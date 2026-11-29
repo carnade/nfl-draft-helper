@@ -164,9 +164,16 @@ function TournamentCreate({ userName: propUserName }) {
       }
       const leaguesData = await leaguesResponse.json();
       
-      // Filter for best ball leagues (same as BestballList)
+      // Best-ball leagues that have started. "complete" alone was the rule here
+      // and it filtered out every league currently being played — of 41 leagues
+      // it matched none, so "My Own Leagues" was simply empty all season.
+      // BestballList.js was fixed the same way and carries the same comment;
+      // this copy of the filter was left behind.
+      const allowedStatuses = ["complete", "in_season"];
       const filteredLeagues = leaguesData.filter(
-        (league) => league.settings.best_ball === 1 && league.status === "complete"
+        (league) =>
+          league.settings?.best_ball === 1 &&
+          allowedStatuses.includes(league.status)
       );
       
       setMyLeagues(filteredLeagues.map(league => ({
@@ -321,6 +328,15 @@ function TournamentCreate({ userName: propUserName }) {
   // participant dropdowns are built from — a playoff has no dropdowns, and the
   // field is worked out server-side weeks from now, so none of that is fetched.
   const handleGetPlayoffLeagues = async () => {
+    // Caught here rather than in step 2: the name lives on this step, so a
+    // playoff that reached the settings without one could only be fixed by
+    // going back, and the message there would be pointing at a field that is
+    // not on screen.
+    if (!tournamentName.trim()) {
+      alert('Give the playoff a name first');
+      return;
+    }
+
     let chosen = [];
 
     if (leagueSource === 'myOwnLeagues') {
@@ -719,25 +735,31 @@ function TournamentCreate({ userName: propUserName }) {
           </p>
         </div>
 
-        {/* A playoff names itself and chooses its weeks in step 2, where the
-            rest of its settings are. */}
+        {/* Both formats are named here. A playoff used to be named in step 2
+            with the rest of its settings, which read as though it could not be
+            named at all — the field simply vanished on choosing the format. */}
+        <div className="tournament-form-section">
+          <label htmlFor="tournament-name" className="tournament-form-label">
+            {format === 'playoff' ? 'Playoff Name' : 'Tournament Name'}
+          </label>
+          <input
+            type="text"
+            id="tournament-name"
+            className="tournament-form-input"
+            value={tournamentName}
+            maxLength={60}
+            onChange={(e) => setTournamentName(e.target.value)}
+            placeholder={
+              format === 'playoff'
+                ? 'e.g. The Big Playoff'
+                : 'Enter tournament name'
+            }
+            required
+          />
+        </div>
+
         {format === 'single' && (
           <>
-            <div className="tournament-form-section">
-              <label htmlFor="tournament-name" className="tournament-form-label">
-                Tournament Name
-              </label>
-              <input
-                type="text"
-                id="tournament-name"
-                className="tournament-form-input"
-                value={tournamentName}
-                onChange={(e) => setTournamentName(e.target.value)}
-                placeholder="Enter tournament name"
-                required
-              />
-            </div>
-
             <div className="tournament-form-section">
               <label className="tournament-form-label">Week</label>
               <div className="tournament-week-options">
@@ -924,6 +946,7 @@ function TournamentCreate({ userName: propUserName }) {
           </>
         ) : format === 'playoff' ? (
           <PlayoffLadderForm
+            name={tournamentName}
             leagues={playoffLeagues}
             baseUrl={BASE_URL}
             onBack={() => setStep(1)}
