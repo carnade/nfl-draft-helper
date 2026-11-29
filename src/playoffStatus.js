@@ -1,0 +1,145 @@
+// playoffStatus.js — how a live playoff reads on the tournaments list and at
+// the top of its results page.
+//
+// Separate from playoffSetup.js, which is about creating one. This is about a
+// playoff that already exists and has a state: waiting for its start week,
+// playing a week, or finished with a winner.
+
+/**
+ * Where the playoff is up to, in a few words.
+ *
+ * A scheduled playoff says when it starts, because that is the only thing
+ * about it that has happened yet — and saying "week 1 of 4" for something
+ * nobody has entered would be a lie about a competition in progress.
+ */
+export function playoffStateLabel(row) {
+  if (!row) return "";
+  if (row.winner) return `Won by ${row.winner.playername}`;
+  if (row.status === "finished") return "Finished";
+  if (row.status === "scheduled") return `Starts week ${row.start_week}`;
+  const progress = row.progress;
+  if (progress) return `Week ${progress.week} of ${progress.num_weeks}`;
+  return "Running";
+}
+
+/**
+ * The field, and how much of it is left.
+ *
+ * The entry count never shrinks — twelve teams qualified whatever happens
+ * afterwards — so how many survive is said separately rather than by quietly
+ * changing the first number.
+ */
+export function playoffFieldLabel(row) {
+  if (!row) return "";
+  const field = Number(row.participants ?? row.field_size ?? 0);
+  if (!field) return "";
+  if (row.status === "scheduled") return `${field} will qualify`;
+
+  const alive = Number(row.alive ?? 0);
+  if (row.status === "finished" || alive === 0) return `${field} teams`;
+  if (alive === field) return `${field} teams`;
+  return `${alive} of ${field} left`;
+}
+
+/** The ladder of a created playoff: "12 → 8 → 4 → 2". */
+export function playoffLadderLabel(row) {
+  if (!row) return "";
+  const field = Number(row.participants ?? row.field_size ?? 0);
+  const counts = row.advance_counts || [];
+  if (!field || counts.length === 0) return "";
+  return [field, ...counts].join(" → ");
+}
+
+/**
+ * Whether this playoff is one an organiser may want to clear away.
+ *
+ * Used only to nudge the delete button, never to hide it: a mistake is most
+ * worth deleting while it is still scheduled, which is exactly when it looks
+ * harmless.
+ */
+export function playoffLooksAbandoned(row, leagueWeek) {
+  if (!row || row.status !== "scheduled") return false;
+  return Number(leagueWeek) > Number(row.start_week);
+}
+
+/** Playoff weeks newest first, as the results page lists them. */
+export function weeksPlayed(entry) {
+  const results = (entry && entry.results) || {};
+  return Object.keys(results)
+    .map((week) => Number(week))
+    .filter((week) => Number.isFinite(week))
+    .sort((a, b) => b - a);
+}
+
+/**
+ * A participant's run through the playoff: the weeks they played, and where
+ * they stopped.
+ *
+ * Built from the recorded weeks rather than from the participant, because the
+ * week records are what the standings are and a participant only carries the
+ * week it went out in.
+ */
+export function runFor(entry, playerid) {
+  const results = (entry && entry.results) || {};
+  const weeks = Object.keys(results)
+    .map(Number)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+
+  const rows = [];
+  weeks.forEach((week) => {
+    const row = (results[String(week)] || []).find((r) => r.playerid === playerid);
+    if (row) rows.push({ ...row, week });
+  });
+
+  const total = rows.reduce((sum, row) => sum + (Number(row.points) || 0), 0);
+  return { rows, total: Math.round(total * 100) / 100 };
+}
+
+/**
+ * The standings as a table: a row per team, a column per week.
+ *
+ * Ordered by how far each team got and then by its best week, so the teams
+ * still in it are at the top and the order below them is not arbitrary. The
+ * running total is shown but sorts nothing — each week stands alone, which is
+ * the rule the playoff is scored by.
+ */
+export function standingsTable(entry) {
+  // `participants` is the field itself on a full entry and a count of it on a
+  // row from /tournament/list. Being handed the latter is a caller's mistake,
+  // but crashing the results page over it is worse than showing nothing.
+  const raw = entry && entry.participants;
+  const participants = Array.isArray(raw) ? raw : [];
+  const weeks = weeksPlayed(entry).slice().sort((a, b) => a - b);
+
+  const rows = participants.map((participant) => {
+    const run = runFor(entry, participant.playerid);
+    const byWeek = {};
+    run.rows.forEach((row) => {
+      byWeek[row.week] = row;
+    });
+    const best = run.rows.reduce(
+      (most, row) => Math.max(most, Number(row.points) || 0),
+      0
+    );
+    return {
+      ...participant,
+      byWeek,
+      total: run.total,
+      best,
+      weeksPlayed: run.rows.length,
+      out: participant.eliminated_week ?? null,
+    };
+  });
+
+  rows.sort((a, b) => {
+    // Still in it first, then whoever lasted longest.
+    const aOut = a.out ?? Infinity;
+    const bOut = b.out ?? Infinity;
+    if (aOut !== bOut) return bOut - aOut;
+    if (b.total !== a.total) return b.total - a.total;
+    return (a.seed || 0) - (b.seed || 0);
+  });
+
+  return { weeks, rows };
+}

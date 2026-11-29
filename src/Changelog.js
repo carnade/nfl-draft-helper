@@ -41,6 +41,21 @@ export default function Changelog() {
   // Example entries — add new entries as needed
   const entries = [
     {
+      date: "2026-11-29",
+      title: "A playoff that runs across several leagues",
+      items: [
+        "Tournaments can now be more than one week. A playoff takes the best teams out of however many of your leagues you point it at and runs them against each other week after week, with the lowest scorers dropping out each time until one is left.",
+        "You set it up in advance. Pick the leagues, say whether it is the top few of each league that qualify or the top few across all of them put together, choose the week it starts \u2014 anywhere from 12 to 17, and 15 to begin with, since that is where most leagues put their own playoffs \u2014 and how many weeks it should run for. Week 18 is the last one played, so it will not let you run off the end of the season.",
+        "Then you decide how many teams survive each week: twelve qualify, eight go through, then four, then two for the final. The ladder is written out as you set it so you can see the shape of it, and it will not accept a week that knocks nobody out.",
+        "Nobody is in it when you create it, and that is the point. Set one up today for a week-15 start and the teams that qualify are the ones leading when week 15 arrives \u2014 not the ones leading now, two rounds of games earlier.",
+        "Each week stands on its own. The teams with the highest scores that week go through, and what anyone scored the week before counts for nothing. A top seed can win the first week handsomely and still go out in the second. A running total is shown on the standings for interest, but it decides nothing.",
+        "Standings show every team that qualified, a column per week, who went through each week and which week each team went out in \u2014 teams that are out stay on the table rather than disappearing from the record. Open any week to see it on its own, in order, with the cut marked.",
+        "Where two teams tie on a week, the place is settled on their season points and then on their seed, and the row says it was a tie rather than leaving it looking arbitrary.",
+        "Scoring happens on its own each Wednesday morning, before the next week\u2019s first game. If a week gets missed it catches up rather than losing it.",
+        "One-week tournaments are untouched and work exactly as before.",
+      ],
+    },
+    {
       date: "2026-11-26",
       title: "Records on the Gameday cards, and who is actually playing",
       items: [

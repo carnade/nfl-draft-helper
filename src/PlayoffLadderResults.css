@@ -1,0 +1,313 @@
+/* A playoff's results.
+ *
+ * `plr-` prefixed, because the CSS in this app is global and unscoped — a bare
+ * `.table` or `.week` here would reach into every other page.
+ */
+
+.plr {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+/* ── The summary chips ───────────────────────────────────────────────────── */
+
+.plr-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.plr-chip {
+  padding: 0.25rem 0.6rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 999px;
+  background: hsl(var(--muted, var(--border)) / 0.3);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.plr-chip-state {
+  border-color: transparent;
+  background: hsl(var(--primary, 220 90% 56%));
+  color: hsl(var(--primary-foreground, 0 0% 100%));
+}
+
+.plr-chip-ladder {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── The winner ──────────────────────────────────────────────────────────── */
+
+.plr-winner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid hsl(142 69% 42% / 0.45);
+  border-radius: 10px;
+  background: hsl(142 69% 42% / 0.08);
+}
+
+.plr-winner-label {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: hsl(142 69% 32%);
+}
+
+@media (prefers-color-scheme: dark) {
+  .plr-winner-label {
+    color: hsl(142 60% 62%);
+  }
+}
+
+.plr-winner-name {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.plr-winner-league {
+  font-size: 0.8125rem;
+  color: hsl(var(--foreground) / 0.6);
+}
+
+/* ── Sections ────────────────────────────────────────────────────────────── */
+
+.plr-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.plr-heading {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: hsl(var(--foreground) / 0.55);
+}
+
+.plr-note {
+  margin: 0;
+  font-size: 0.75rem;
+  color: hsl(var(--foreground) / 0.6);
+  max-width: 64ch;
+}
+
+.plr-empty {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border: 1px dashed hsl(var(--border));
+  border-radius: 8px;
+  font-size: 0.875rem;
+  color: hsl(var(--foreground) / 0.7);
+  max-width: 64ch;
+}
+
+.plr-points {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* ── The standings grid ──────────────────────────────────────────────────── */
+
+.plr-table-wrap {
+  overflow-x: auto;
+}
+
+.plr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.plr-table th {
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid hsl(var(--border));
+  text-align: left;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: hsl(var(--foreground) / 0.55);
+  white-space: nowrap;
+}
+
+.plr-table td {
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid hsl(var(--border) / 0.5);
+}
+
+.plr-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.plr-th-week,
+.plr-th-total,
+.plr-td-week,
+.plr-td-total {
+  text-align: right;
+}
+
+.plr-th-seed,
+.plr-td-seed {
+  width: 2rem;
+  color: hsl(var(--foreground) / 0.5);
+  font-variant-numeric: tabular-nums;
+}
+
+.plr-td-name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.plr-td-league,
+.plr-td-out {
+  font-size: 0.75rem;
+  color: hsl(var(--foreground) / 0.6);
+  white-space: nowrap;
+}
+
+/* A team knocked out is dimmed rather than removed — the standings are the
+   record of the whole playoff, not of who is left. */
+.plr-row-out {
+  opacity: 0.6;
+}
+
+.plr-row-in .plr-td-name {
+  color: hsl(var(--foreground));
+}
+
+.plr-cell-through {
+  color: hsl(142 69% 34%);
+}
+
+@media (prefers-color-scheme: dark) {
+  .plr-cell-through {
+    color: hsl(142 60% 60%);
+  }
+}
+
+.plr-cell-absent {
+  color: hsl(var(--foreground) / 0.35);
+}
+
+/* ── Week by week ────────────────────────────────────────────────────────── */
+
+.plr-week {
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.plr-week + .plr-week {
+  margin-top: 0.4rem;
+}
+
+.plr-week-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  background: hsl(var(--muted, var(--border)) / 0.25);
+  color: hsl(var(--foreground));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plr-week-head:hover {
+  background: hsl(var(--muted, var(--border)) / 0.4);
+}
+
+.plr-week-arrow {
+  font-size: 0.625rem;
+  color: hsl(var(--foreground) / 0.5);
+}
+
+.plr-week-title {
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.plr-week-meta {
+  font-size: 0.75rem;
+  color: hsl(var(--foreground) / 0.6);
+}
+
+.plr-week-list {
+  margin: 0;
+  padding: 0.35rem 0.75rem 0.6rem;
+  list-style: none;
+}
+
+.plr-week-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid hsl(var(--border) / 0.4);
+}
+
+.plr-week-row:last-child {
+  border-bottom: 0;
+}
+
+.plr-week-rank {
+  min-width: 1.5rem;
+  color: hsl(var(--foreground) / 0.5);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.plr-week-name {
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+
+.plr-week-league {
+  flex: 1 1 auto;
+  font-size: 0.75rem;
+  color: hsl(var(--foreground) / 0.55);
+}
+
+.plr-tag {
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.625rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.plr-tag-through {
+  background: hsl(142 69% 42% / 0.18);
+  color: hsl(142 69% 30%);
+}
+
+.plr-tag-out {
+  background: hsl(var(--foreground) / 0.08);
+  color: hsl(var(--foreground) / 0.55);
+}
+
+.plr-tag-tied {
+  background: hsl(38 92% 50% / 0.18);
+  color: hsl(32 90% 34%);
+  cursor: help;
+}
+
+@media (prefers-color-scheme: dark) {
+  .plr-tag-through {
+    color: hsl(142 60% 65%);
+  }
+
+  .plr-tag-tied {
+    color: hsl(42 95% 68%);
+  }
+}

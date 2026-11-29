@@ -1,0 +1,257 @@
+import {
+  playoffStateLabel,
+  playoffFieldLabel,
+  playoffLadderLabel,
+  playoffLooksAbandoned,
+  weeksPlayed,
+  runFor,
+  standingsTable,
+} from "./playoffStatus";
+
+// How a playoff reads once it exists. The states are the thing to get right:
+// a scheduled playoff has had nothing happen to it yet, and must not be
+// described as though a week were in progress.
+
+const SCHEDULED = {
+  type: "playoff",
+  status: "scheduled",
+  start_week: 15,
+  num_weeks: 4,
+  participants: 12,
+  field_size: 12,
+  alive: 0,
+  advance_counts: [8, 4, 2],
+  progress: { week: 1, num_weeks: 4 },
+  winner: null,
+};
+
+const RUNNING = {
+  ...SCHEDULED,
+  status: "running",
+  alive: 4,
+  progress: { week: 3, num_weeks: 4 },
+};
+
+const FINISHED = {
+  ...SCHEDULED,
+  status: "finished",
+  alive: 2,
+  progress: { week: 4, num_weeks: 4 },
+  winner: { playerid: "a1", playername: "anna", points: 142.6 },
+};
+
+describe("playoffStateLabel", () => {
+  it("says when a scheduled playoff begins", () => {
+    // Not "week 1 of 4" — nobody is in it, and no week is being played.
+    expect(playoffStateLabel(SCHEDULED)).toBe("Starts week 15");
+  });
+
+  it("counts the weeks of one in progress", () => {
+    expect(playoffStateLabel(RUNNING)).toBe("Week 3 of 4");
+  });
+
+  it("names the winner once there is one", () => {
+    expect(playoffStateLabel(FINISHED)).toBe("Won by anna");
+  });
+
+  it("says finished even if the winner went missing", () => {
+    expect(playoffStateLabel({ ...FINISHED, winner: null })).toBe("Finished");
+  });
+
+  it("falls back to running rather than to nothing", () => {
+    expect(playoffStateLabel({ status: "running" })).toBe("Running");
+  });
+
+  it("is empty for nothing at all", () => {
+    expect(playoffStateLabel(null)).toBe("");
+  });
+});
+
+describe("playoffFieldLabel", () => {
+  it("talks in the future tense before it starts", () => {
+    expect(playoffFieldLabel(SCHEDULED)).toBe("12 will qualify");
+  });
+
+  it("says how many are left once teams are out", () => {
+    expect(playoffFieldLabel(RUNNING)).toBe("4 of 12 left");
+  });
+
+  it("does not say '12 of 12 left' in the opening week", () => {
+    expect(playoffFieldLabel({ ...RUNNING, alive: 12 })).toBe("12 teams");
+  });
+
+  it("stops counting survivors once it is over", () => {
+    expect(playoffFieldLabel(FINISHED)).toBe("12 teams");
+  });
+
+  it("is empty when there is no field to speak of", () => {
+    expect(playoffFieldLabel({ ...SCHEDULED, participants: 0, field_size: 0 })).toBe("");
+    expect(playoffFieldLabel(null)).toBe("");
+  });
+});
+
+describe("playoffLadderLabel", () => {
+  it("reads as the ladder", () => {
+    expect(playoffLadderLabel(SCHEDULED)).toBe("12 → 8 → 4 → 2");
+  });
+
+  it("is empty without cuts to show", () => {
+    expect(playoffLadderLabel({ ...SCHEDULED, advance_counts: [] })).toBe("");
+  });
+});
+
+describe("playoffLooksAbandoned", () => {
+  it("flags a playoff whose start week has gone by unsettled", () => {
+    expect(playoffLooksAbandoned(SCHEDULED, 16)).toBe(true);
+  });
+
+  it("leaves one that is merely waiting alone", () => {
+    expect(playoffLooksAbandoned(SCHEDULED, 12)).toBe(false);
+    expect(playoffLooksAbandoned(SCHEDULED, 15)).toBe(false);
+  });
+
+  it("never flags one that is running or done", () => {
+    expect(playoffLooksAbandoned(RUNNING, 18)).toBe(false);
+    expect(playoffLooksAbandoned(FINISHED, 19)).toBe(false);
+  });
+});
+
+// ── The results page's view of a played playoff ─────────────────────────────
+
+function participant(playerid, playername, seed, eliminated_week = null) {
+  return {
+    playerid,
+    playername,
+    seed,
+    eliminated_week,
+    league: "L1",
+    league_name: "Alpha",
+    leagie_position: String(seed),
+    qualifying_points: 1500 - seed,
+  };
+}
+
+function weekRow(playerid, playername, points, rank, advanced) {
+  return { playerid, playername, points, rank, advanced, league: "L1",
+           league_name: "Alpha", seed: 1 };
+}
+
+const PLAYED = {
+  type: "playoff",
+  status: "running",
+  start_week: 15,
+  num_weeks: 3,
+  advance_counts: [3, 2],
+  week: 17,
+  participants: [
+    participant("a1", "anna", 1),
+    participant("a2", "bjorn", 2),
+    participant("a3", "carl", 3, 16),
+    participant("a4", "dina", 4, 15),
+  ],
+  results: {
+    15: [
+      weekRow("a1", "anna", 140.0, 1, true),
+      weekRow("a2", "bjorn", 130.0, 2, true),
+      weekRow("a3", "carl", 120.0, 3, true),
+      weekRow("a4", "dina", 90.0, 4, false),
+    ],
+    16: [
+      weekRow("a2", "bjorn", 125.0, 1, true),
+      weekRow("a1", "anna", 100.0, 2, true),
+      weekRow("a3", "carl", 95.0, 3, false),
+    ],
+  },
+};
+
+describe("weeksPlayed", () => {
+  it("is newest first, which is how the page reads", () => {
+    expect(weeksPlayed(PLAYED)).toEqual([16, 15]);
+  });
+
+  it("is empty for a playoff that has played nothing", () => {
+    expect(weeksPlayed(SCHEDULED)).toEqual([]);
+    expect(weeksPlayed(null)).toEqual([]);
+  });
+});
+
+describe("runFor", () => {
+  it("collects the weeks a team played, oldest first", () => {
+    const run = runFor(PLAYED, "a1");
+    expect(run.rows.map((r) => r.week)).toEqual([15, 16]);
+    expect(run.total).toBe(240);
+  });
+
+  it("stops at the week a team went out", () => {
+    const run = runFor(PLAYED, "a4");
+    expect(run.rows.map((r) => r.week)).toEqual([15]);
+    expect(run.total).toBe(90);
+  });
+
+  it("is empty for a team that never appears", () => {
+    expect(runFor(PLAYED, "nobody")).toEqual({ rows: [], total: 0 });
+  });
+});
+
+describe("standingsTable", () => {
+  it("has a column per week played", () => {
+    expect(standingsTable(PLAYED).weeks).toEqual([15, 16]);
+  });
+
+  it("puts the teams still in it at the top", () => {
+    const { rows } = standingsTable(PLAYED);
+    expect(rows.slice(0, 2).map((r) => r.playername).sort()).toEqual([
+      "anna",
+      "bjorn",
+    ]);
+    expect(rows.every((r) => r.out === null) ).toBe(false);
+  });
+
+  it("orders the eliminated by how far they got", () => {
+    const { rows } = standingsTable(PLAYED);
+    const out = rows.filter((r) => r.out !== null);
+    // carl went out in 16, dina in 15, so carl lasted longer and comes first.
+    expect(out.map((r) => r.playername)).toEqual(["carl", "dina"]);
+  });
+
+  it("separates the two survivors by their total", () => {
+    // Totals sort nothing in the competition — each week stands alone — but
+    // something has to order two teams that are both still in it, and the
+    // bigger aggregate is the least arbitrary choice. bjorn scored 130 + 125
+    // against anna's 140 + 100, so he leads on aggregate while having won only
+    // the second week.
+    const { rows } = standingsTable(PLAYED);
+    expect(rows[0].playername).toBe("bjorn");
+    expect(rows[0].total).toBe(255);
+    expect(rows[1].playername).toBe("anna");
+    expect(rows[1].total).toBe(240);
+  });
+
+  it("keys each team's weeks so a cell can be looked up", () => {
+    const { rows } = standingsTable(PLAYED);
+    const anna = rows.find((r) => r.playername === "anna");
+    expect(anna.byWeek[15].points).toBe(140);
+    expect(anna.byWeek[16].points).toBe(100);
+    expect(anna.byWeek[17]).toBeUndefined();
+  });
+
+  it("counts how many weeks each team played", () => {
+    const { rows } = standingsTable(PLAYED);
+    expect(rows.find((r) => r.playername === "dina").weeksPlayed).toBe(1);
+    expect(rows.find((r) => r.playername === "anna").weeksPlayed).toBe(2);
+  });
+
+  it("handles a playoff whose field is settled but unplayed", () => {
+    const { weeks, rows } = standingsTable({
+      ...PLAYED,
+      results: {},
+    });
+    expect(weeks).toEqual([]);
+    expect(rows).toHaveLength(4);
+    expect(rows.every((r) => r.total === 0)).toBe(true);
+  });
+
+  it("is empty for a scheduled playoff with no field", () => {
+    expect(standingsTable(SCHEDULED)).toEqual({ weeks: [], rows: [] });
+  });
+});

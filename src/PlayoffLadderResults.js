@@ -1,0 +1,244 @@
+import React, { useState } from 'react';
+import {
+  playoffStateLabel,
+  playoffFieldLabel,
+  playoffLadderLabel,
+  weeksPlayed,
+  standingsTable,
+} from './playoffStatus';
+import './PlayoffLadderResults.css';
+
+// A playoff's results.
+//
+// Nothing here is computed from Sleeper. The backend scores each week as it
+// finishes and stores the result, so the page only has to read it — which is
+// also why a week's scores never change once they are shown: the cut has
+// already been made on them.
+
+function Points({ value }) {
+  const points = Number(value);
+  return (
+    <span className="plr-points">
+      {Number.isFinite(points) ? points.toFixed(1) : '—'}
+    </span>
+  );
+}
+
+function PlayoffLadderResults({ entry }) {
+  const weeks = weeksPlayed(entry);
+  const { weeks: columns, rows } = standingsTable(entry);
+  const [openWeek, setOpenWeek] = useState(weeks[0] ?? null);
+
+  const field = (entry.participants || []).length;
+  const header = {
+    ...entry,
+    participants: field || entry.field_size,
+    alive: (entry.participants || []).filter((p) => p.eliminated_week == null).length,
+  };
+
+  return (
+    <div className="plr">
+      <div className="plr-summary">
+        <span className="plr-chip plr-chip-state">{playoffStateLabel(header)}</span>
+        <span className="plr-chip">{playoffFieldLabel(header)}</span>
+        {playoffLadderLabel(header) && (
+          <span className="plr-chip plr-chip-ladder">
+            {playoffLadderLabel(header)}
+          </span>
+        )}
+        <span className="plr-chip">
+          weeks {entry.start_week}–{entry.start_week + entry.num_weeks - 1}
+        </span>
+      </div>
+
+      {entry.winner && (
+        <div className="plr-winner">
+          <span className="plr-winner-label">Winner</span>
+          <span className="plr-winner-name">{entry.winner.playername}</span>
+          <span className="plr-winner-league">{entry.winner.league_name}</span>
+          <Points value={entry.winner.points} />
+        </div>
+      )}
+
+      {entry.status === 'scheduled' && (
+        <p className="plr-empty">
+          Nobody is in it yet. The field is settled from the league standings
+          when week {entry.start_week} comes around, so the teams that qualify
+          are whoever is leading then — not whoever is leading now.
+        </p>
+      )}
+
+      {entry.status !== 'scheduled' && weeks.length === 0 && (
+        <p className="plr-empty">
+          The field is set and week {entry.week} is being played. Scores appear
+          once the week has finished.
+        </p>
+      )}
+
+      {/* ── The standings grid: a row per team, a column per week ─────────── */}
+      {rows.length > 0 && (
+        <div className="plr-section">
+          <h2 className="plr-heading">Standings</h2>
+          <div className="plr-table-wrap">
+            <table className="plr-table">
+              <thead>
+                <tr>
+                  <th className="plr-th-seed">#</th>
+                  <th>Team</th>
+                  <th>League</th>
+                  {columns.map((week) => (
+                    <th key={week} className="plr-th-week">
+                      W{week}
+                    </th>
+                  ))}
+                  <th className="plr-th-total">Total</th>
+                  <th>Out</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr
+                    key={row.playerid}
+                    className={row.out != null ? 'plr-row-out' : 'plr-row-in'}
+                  >
+                    <td className="plr-td-seed">{row.seed}</td>
+                    <td className="plr-td-name">{row.playername}</td>
+                    <td className="plr-td-league">{row.league_name}</td>
+                    {columns.map((week) => {
+                      const cell = row.byWeek[week];
+                      return (
+                        <td key={week} className="plr-td-week">
+                          {cell ? (
+                            <span
+                              className={
+                                cell.advanced
+                                  ? 'plr-cell plr-cell-through'
+                                  : 'plr-cell'
+                              }
+                            >
+                              <Points value={cell.points} />
+                            </span>
+                          ) : (
+                            <span className="plr-cell plr-cell-absent">–</span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td className="plr-td-total">
+                      <Points value={row.total} />
+                    </td>
+                    <td className="plr-td-out">
+                      {row.out != null ? `week ${row.out}` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="plr-note">
+            The total is for interest only. Each week is scored on its own, and
+            the teams with the highest scores that week are the ones that go
+            through.
+          </p>
+        </div>
+      )}
+
+      {/* ── Week by week, newest first ────────────────────────────────────── */}
+      {weeks.length > 0 && (
+        <div className="plr-section">
+          <h2 className="plr-heading">Week by week</h2>
+          {weeks.map((week) => {
+            const rowsForWeek = entry.results[String(week)] || [];
+            const through = rowsForWeek.filter((r) => r.advanced).length;
+            const isOpen = openWeek === week;
+            return (
+              <div key={week} className="plr-week">
+                <button
+                  type="button"
+                  className="plr-week-head"
+                  onClick={() => setOpenWeek(isOpen ? null : week)}
+                  aria-expanded={isOpen}
+                >
+                  <span className="plr-week-arrow">{isOpen ? '▼' : '▶'}</span>
+                  <span className="plr-week-title">Week {week}</span>
+                  <span className="plr-week-meta">
+                    {rowsForWeek.length} played
+                    {through > 0
+                      ? ` · ${through} through`
+                      : ' · the final'}
+                  </span>
+                </button>
+                {isOpen && (
+                  <ol className="plr-week-list">
+                    {rowsForWeek.map((row) => (
+                      <li
+                        key={row.playerid}
+                        className={
+                          row.advanced
+                            ? 'plr-week-row plr-week-row-through'
+                            : 'plr-week-row'
+                        }
+                      >
+                        <span className="plr-week-rank">{row.rank}</span>
+                        <span className="plr-week-name">{row.playername}</span>
+                        <span className="plr-week-league">{row.league_name}</span>
+                        <Points value={row.points} />
+                        {row.tied && (
+                          <span
+                            className="plr-tag plr-tag-tied"
+                            title="Level on the week; the place was decided on season points, then on seed."
+                          >
+                            tied
+                          </span>
+                        )}
+                        {through > 0 && (
+                          <span
+                            className={
+                              row.advanced
+                                ? 'plr-tag plr-tag-through'
+                                : 'plr-tag plr-tag-out'
+                            }
+                          >
+                            {row.advanced ? 'through' : 'out'}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ── Who is in it, before a week has been played ───────────────────── */}
+      {weeks.length === 0 && rows.length > 0 && (
+        <div className="plr-section">
+          <h2 className="plr-heading">The field</h2>
+          <ol className="plr-week-list">
+            {rows
+              .slice()
+              .sort((a, b) => (a.seed || 0) - (b.seed || 0))
+              .map((row) => (
+                <li key={row.playerid} className="plr-week-row">
+                  <span className="plr-week-rank">{row.seed}</span>
+                  <span className="plr-week-name">{row.playername}</span>
+                  <span className="plr-week-league">
+                    {row.league_name} #{row.leagie_position}
+                  </span>
+                  <Points value={row.qualifying_points} />
+                </li>
+              ))}
+          </ol>
+          <p className="plr-note">
+            Seeded on season points across every league. The seed breaks a tie
+            on any week's score.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default PlayoffLadderResults;
