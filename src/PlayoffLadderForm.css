@@ -1,0 +1,272 @@
+/* The playoff setup form.
+ *
+ * `ply-` prefixed, because the CSS in this app is global and unscoped — a bare
+ * `.ladder` or `.rung` here would reach into every other page.
+ *
+ * Uses the same hsl(var(--token)) palette as the rest of the app so it sits
+ * inside TournamentCreate's form without looking bolted on.
+ */
+
+.ply-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.ply-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ply-section-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 1rem 1.5rem;
+}
+
+.ply-section-split > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.ply-label {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: hsl(var(--foreground) / 0.85);
+}
+
+.ply-inline-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: hsl(var(--foreground) / 0.75);
+}
+
+.ply-aside {
+  font-size: 0.75rem;
+  color: hsl(var(--foreground) / 0.55);
+}
+
+.ply-input {
+  padding: 0.5rem 0.65rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+.ply-input:focus-visible {
+  outline: 2px solid hsl(var(--primary, 220 90% 56%));
+  outline-offset: 1px;
+}
+
+.ply-input-number {
+  width: 4.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ply-select {
+  cursor: pointer;
+}
+
+/* ── Leagues already chosen ──────────────────────────────────────────────── */
+
+.ply-leagues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ply-league-pill {
+  padding: 0.25rem 0.6rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 999px;
+  background: hsl(var(--muted, var(--border)) / 0.4);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* ── How teams qualify ───────────────────────────────────────────────────── */
+
+.ply-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.6rem;
+}
+
+.ply-mode {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas:
+    "radio title"
+    ".     hint";
+  gap: 0.15rem 0.5rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ply-mode:hover {
+  background: hsl(var(--muted, var(--border)) / 0.25);
+}
+
+.ply-mode-on {
+  border-color: hsl(var(--primary, 220 90% 56%));
+  background: hsl(var(--primary, 220 90% 56%) / 0.07);
+}
+
+.ply-mode input {
+  grid-area: radio;
+  margin: 0.2rem 0 0;
+}
+
+.ply-mode-title {
+  grid-area: title;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.ply-mode-hint {
+  grid-area: hint;
+  font-size: 0.75rem;
+  color: hsl(var(--foreground) / 0.6);
+}
+
+.ply-count-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.ply-field-size {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: hsl(var(--foreground) / 0.65);
+}
+
+/* ── The ladder ──────────────────────────────────────────────────────────── */
+
+.ply-ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.ply-rung {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  background: hsl(var(--background));
+}
+
+.ply-rung-final {
+  border-color: hsl(var(--primary, 220 90% 56%) / 0.5);
+  background: hsl(var(--primary, 220 90% 56%) / 0.05);
+}
+
+.ply-rung-week {
+  min-width: 5rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.ply-rung-playing {
+  min-width: 5rem;
+  font-size: 0.8125rem;
+  color: hsl(var(--foreground) / 0.65);
+  font-variant-numeric: tabular-nums;
+}
+
+.ply-rung-suffix,
+.ply-rung-final-label {
+  font-size: 0.8125rem;
+  color: hsl(var(--foreground) / 0.65);
+}
+
+.ply-rung-final-label {
+  font-weight: 600;
+}
+
+.ply-summary {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ply-note {
+  margin: 0;
+  font-size: 0.75rem;
+  color: hsl(var(--foreground) / 0.6);
+  max-width: 60ch;
+}
+
+.ply-note-last {
+  padding-top: 0.25rem;
+  border-top: 1px solid hsl(var(--border));
+}
+
+.ply-error {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid hsl(0 70% 50% / 0.4);
+  border-radius: 6px;
+  background: hsl(0 70% 50% / 0.08);
+  color: hsl(0 70% 42%);
+  font-size: 0.875rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ply-error {
+    color: hsl(0 80% 72%);
+  }
+}
+
+/* ── Actions ─────────────────────────────────────────────────────────────── */
+
+.ply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.ply-btn {
+  padding: 0.55rem 1.1rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ply-btn:hover:not(:disabled) {
+  background: hsl(var(--muted, var(--border)) / 0.35);
+}
+
+.ply-btn-primary {
+  border-color: transparent;
+  background: hsl(var(--primary, 220 90% 56%));
+  color: hsl(var(--primary-foreground, 0 0% 100%));
+}
+
+.ply-btn-primary:hover:not(:disabled) {
+  background: hsl(var(--primary, 220 90% 56%) / 0.88);
+}
+
+.ply-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

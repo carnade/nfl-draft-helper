@@ -641,3 +641,13 @@ body.dark .tournament-league-selector-loading {
   color: #999;
 }
 
+
+/* A line under a choice saying what it does. Added with the playoff format,
+   where "one week" versus "multi-week playoff" needs a sentence rather than
+   just a label. */
+.tournament-form-hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.75rem;
+  color: hsl(var(--foreground) / 0.6);
+  max-width: 60ch;
+}

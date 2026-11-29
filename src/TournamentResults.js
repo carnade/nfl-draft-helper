@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import PlayoffLadderResults from './PlayoffLadderResults';
 import './TournamentResults.css';
 import { positionFill, positionLabel } from "./positionColors";
 
@@ -69,7 +70,17 @@ function TournamentResults() {
         }
         
         const apiTournamentData = await response.json();
-        
+
+        // A playoff is scored by the backend as each week finishes and stored
+        // whole, so there is nothing to work out here: no rosters, no matchups,
+        // no player positions. Stopping now also means a week's scores never
+        // move after the fact, which matters because the cut was made on them.
+        if (apiTournamentData.type === 'playoff') {
+          setTournamentData(apiTournamentData);
+          setLoading(false);
+          return;
+        }
+
         // API response: { id, week, name, games: [...], created_at }
         const tournamentWeek = apiTournamentData.week;
         const effectiveWeek = getEffectiveWeek(tournamentWeek);
@@ -843,7 +854,24 @@ function TournamentResults() {
     
     setRefreshing(true);
     setError('');
-    
+
+    // A playoff has neither games nor players, so the matchup refresh below
+    // does not apply to it — and nothing needs working out anyway. Re-reading
+    // the stored entry is the whole of its refresh.
+    if (tournamentData.type === 'playoff') {
+      try {
+        const response = await fetch(`${BASE_URL}/tournament/${tournamentId}`);
+        if (!response.ok) throw new Error('Failed to fetch tournament data');
+        setTournamentData(await response.json());
+      } catch (e) {
+        console.error('Error refreshing playoff:', e);
+        setError('Failed to refresh the playoff');
+      } finally {
+        setRefreshing(false);
+      }
+      return;
+    }
+
     try {
       const effectiveWeek = getEffectiveWeek(tournamentData.week);
       
@@ -895,11 +923,20 @@ function TournamentResults() {
         <div className="tournament-results-title-wrapper">
           <h1 className="tournament-results-title">{tournamentData.name}</h1>
           <div className="tournament-results-week">
-            Week {tournamentData.week}
-            {tournamentData.effectiveWeek !== tournamentData.week && (
-              <span className="tournament-results-week-override">
-                {' '}(Showing Week {tournamentData.effectiveWeek})
-              </span>
+            {tournamentData.type === 'playoff' ? (
+              <>
+                Weeks {tournamentData.start_week}–
+                {tournamentData.start_week + tournamentData.num_weeks - 1}
+              </>
+            ) : (
+              <>
+                Week {tournamentData.week}
+                {tournamentData.effectiveWeek !== tournamentData.week && (
+                  <span className="tournament-results-week-override">
+                    {' '}(Showing Week {tournamentData.effectiveWeek})
+                  </span>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -913,7 +950,9 @@ function TournamentResults() {
       </div>
 
       <div className="tournament-results-content">
-        {tournamentData.type === 'h2h' ? (
+        {tournamentData.type === 'playoff' ? (
+          <PlayoffLadderResults entry={tournamentData} />
+        ) : tournamentData.type === 'h2h' ? (
           <div className="tournament-matchups">
             {tournamentData.games.map((game, index) => {
               // Only calculate points if we have the essential data loaded

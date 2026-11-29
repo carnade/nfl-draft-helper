@@ -219,3 +219,100 @@ body.dark .tournaments-results-btn:hover {
   }
 }
 
+
+/* ── Added with the multi-week playoff ──────────────────────────────────────
+ *
+ * A playoff row carries more than a one-week tournament: a format, where it is
+ * up to, how much of the field is left, and an organiser's controls.
+ */
+
+.tournaments-ladder {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.6875rem;
+  color: hsl(var(--foreground) / 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+.tournaments-type {
+  font-weight: 600;
+}
+
+.tournaments-sub {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.6875rem;
+  color: hsl(var(--foreground) / 0.55);
+}
+
+/* A playoff whose start week went by without a field being settled. Said in
+   words rather than only in colour. */
+.tournaments-warn {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: hsl(38 92% 50% / 0.18);
+  color: hsl(32 90% 34%);
+  font-size: 0.625rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: help;
+}
+
+@media (prefers-color-scheme: dark) {
+  .tournaments-warn {
+    color: hsl(42 95% 68%);
+  }
+}
+
+.tournaments-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.tournaments-admin-btn {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 5px;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tournaments-admin-btn:hover:not(:disabled) {
+  background: hsl(var(--muted, var(--border)) / 0.35);
+}
+
+.tournaments-admin-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tournaments-delete-btn {
+  border-color: hsl(0 70% 50% / 0.4);
+  color: hsl(0 70% 42%);
+}
+
+.tournaments-delete-btn:hover:not(:disabled) {
+  background: hsl(0 70% 50% / 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  .tournaments-delete-btn {
+    color: hsl(0 80% 72%);
+  }
+}
+
+.tournaments-notice {
+  margin-bottom: 1rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  background: hsl(var(--muted, var(--border)) / 0.25);
+  font-size: 0.875rem;
+}

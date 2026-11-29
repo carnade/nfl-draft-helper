@@ -1,5 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useIsPrivilegedUser, loadSleeperAuth } from './auth';
+import {
+  playoffStateLabel,
+  playoffFieldLabel,
+  playoffLadderLabel,
+  playoffLooksAbandoned,
+} from './playoffStatus';
 import './Tournaments.css';
 
 // Add a mock flag
@@ -10,44 +17,65 @@ const BASE_URL = mock
   ? "http://localhost:5000"
   : "https://shaggy-latashia-carnade-2ea2054a.koyeb.app";
 
+// Deleting a tournament is organiser-only and the backend checks the Sleeper
+// token rather than trusting that the button rendered, so the request has to
+// carry it.
+function sleeperAuthHeaders() {
+  const token = loadSleeperAuth()?.token;
+  return token ? { Authorization: token } : {};
+}
+
+const TYPE_LABEL = {
+  h2h: 'Head to head',
+  pts: 'Points',
+  playoff: 'Playoff',
+};
+
 function Tournaments() {
   const navigate = useNavigate();
+  const isOrganiser = useIsPrivilegedUser();
   const [tournaments, setTournaments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [leagueWeek, setLeagueWeek] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+  const [notice, setNotice] = useState('');
 
   // Fetch list of tournaments
-  const fetchTournaments = async () => {
+  const fetchTournaments = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
       const response = await fetch(`${BASE_URL}/tournament/list`);
-      
+
       if (!response.ok) {
         throw new Error('Failed to fetch tournaments');
       }
-      
+
       const data = await response.json();
-      // Map API response to component format
-      // API returns: { tournaments: [{ id, name, week, participants }], count: ... }
-      const mappedTournaments = (data.tournaments || []).map(tournament => ({
-        id: tournament.id,
-        name: tournament.name,
-        week: tournament.week,
-        participants_count: tournament.participants
-      }));
-      
-      setTournaments(mappedTournaments);
-    } catch (error) {
-      console.error('Error fetching tournaments:', error);
+      // The row arrives ready to render; a playoff carries rather more of it
+      // than a one-week tournament, so it is kept whole instead of being
+      // mapped down to four fields.
+      setTournaments(data.tournaments || []);
+    } catch (e) {
+      console.error('Error fetching tournaments:', e);
       setError('Network error. Please try again.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchTournaments();
+  }, [fetchTournaments]);
+
+  // Only used to point out a playoff whose start week has gone by without its
+  // field being settled, so a failure to fetch it costs nothing.
+  useEffect(() => {
+    fetch('https://api.sleeper.app/v1/state/nfl')
+      .then((r) => r.json())
+      .then((state) => setLeagueWeek(state?.week ?? null))
+      .catch(() => setLeagueWeek(null));
   }, []);
 
   const handleCreateTournament = () => {
@@ -55,21 +83,78 @@ function Tournaments() {
   };
 
   const handleResultsClick = (tournamentId) => {
-    // Navigate to tournament results page using ID
     navigate(`/tournaments/${tournamentId}/results`);
+  };
+
+  const handleDelete = async (tournament) => {
+    const confirmed = window.confirm(
+      `Delete "${tournament.name}"? This cannot be undone` +
+        (tournament.type === 'playoff'
+          ? ', and takes its standings with it.'
+          : '.')
+    );
+    if (!confirmed) return;
+
+    setBusyId(tournament.id);
+    setNotice('');
+    try {
+      const response = await fetch(`${BASE_URL}/admin/tournament/${tournament.id}`, {
+        method: 'DELETE',
+        headers: sleeperAuthHeaders(),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || `Could not delete it (${response.status})`);
+      }
+      setNotice(`Deleted "${tournament.name}".`);
+      fetchTournaments();
+    } catch (e) {
+      setNotice(e.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleAdvance = async (tournament) => {
+    setBusyId(tournament.id);
+    setNotice('');
+    try {
+      const response = await fetch(
+        `${BASE_URL}/admin/tournament/${tournament.id}/advance`,
+        { method: 'POST', headers: sleeperAuthHeaders() }
+      );
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(body.error || `Could not advance it (${response.status})`);
+      }
+      // An empty list is the normal answer mid-week rather than a failure, and
+      // saying so is better than a silent button.
+      setNotice(
+        body.did && body.did.length > 0
+          ? body.did.join(' · ')
+          : 'Nothing to do yet — no playoff week has finished since the last run.'
+      );
+      fetchTournaments();
+    } catch (e) {
+      setNotice(e.message);
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
     <div className="tournaments-container">
       <div className="tournaments-header">
         <h1 className="tournaments-title">Tournaments</h1>
-        <button 
+        <button
           className="tournaments-create-btn"
           onClick={handleCreateTournament}
         >
           Create Tournament
         </button>
       </div>
+
+      {notice && <div className="tournaments-notice">{notice}</div>}
 
       {loading && (
         <div className="tournaments-loading">
@@ -98,27 +183,86 @@ function Tournaments() {
             <thead>
               <tr>
                 <th>Name</th>
-                <th>Week</th>
+                <th>Format</th>
+                <th>When</th>
                 <th>Entries</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {tournaments.map((tournament) => (
-                <tr key={tournament.id || tournament.name}>
-                  <td>{tournament.name}</td>
-                  <td>{tournament.week || 'N/A'}</td>
-                  <td>{tournament.participants_count || tournament.participants || 0}</td>
-                  <td>
-                    <button
-                      className="tournaments-results-btn"
-                      onClick={() => handleResultsClick(tournament.id)}
-                    >
-                      Results
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {tournaments.map((tournament) => {
+                const isPlayoff = tournament.type === 'playoff';
+                const stale = isPlayoff &&
+                  playoffLooksAbandoned(tournament, leagueWeek);
+                return (
+                  <tr key={tournament.id || tournament.name}>
+                    <td>
+                      {tournament.name}
+                      {isPlayoff && playoffLadderLabel(tournament) && (
+                        <span className="tournaments-ladder">
+                          {playoffLadderLabel(tournament)}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      <span className="tournaments-type">
+                        {TYPE_LABEL[tournament.type] || 'Head to head'}
+                      </span>
+                      {isPlayoff && (
+                        <span className="tournaments-sub">
+                          weeks {tournament.start_week}–{tournament.end_week}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {isPlayoff
+                        ? playoffStateLabel(tournament)
+                        : `Week ${tournament.week || 'N/A'}`}
+                      {stale && (
+                        <span
+                          className="tournaments-warn"
+                          title="Its start week has passed and no field has been settled. Advance it, or delete it if it was a mistake."
+                        >
+                          needs attention
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {isPlayoff
+                        ? playoffFieldLabel(tournament)
+                        : tournament.participants || 0}
+                    </td>
+                    <td className="tournaments-actions">
+                      <button
+                        className="tournaments-results-btn"
+                        onClick={() => handleResultsClick(tournament.id)}
+                      >
+                        Results
+                      </button>
+                      {isOrganiser && isPlayoff &&
+                        tournament.status !== 'finished' && (
+                          <button
+                            className="tournaments-admin-btn"
+                            disabled={busyId === tournament.id}
+                            onClick={() => handleAdvance(tournament)}
+                            title="Settle the field or score any finished week now, instead of waiting for Wednesday"
+                          >
+                            {busyId === tournament.id ? '…' : 'Advance'}
+                          </button>
+                        )}
+                      {isOrganiser && (
+                        <button
+                          className="tournaments-admin-btn tournaments-delete-btn"
+                          disabled={busyId === tournament.id}
+                          onClick={() => handleDelete(tournament)}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -128,4 +272,3 @@ function Tournaments() {
 }
 
 export default Tournaments;
-

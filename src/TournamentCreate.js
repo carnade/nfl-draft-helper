@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { effectiveUserName } from './settingsUser';
+import PlayoffLadderForm from './PlayoffLadderForm';
 import './TournamentCreate.css';
 
 // Add a mock flag
@@ -26,6 +27,13 @@ function TournamentCreate({ userName: propUserName }) {
   const [loadingLeagueData, setLoadingLeagueData] = useState(false);
   const [loadingMyLeagues, setLoadingMyLeagues] = useState(false);
   const [tournamentMode, setTournamentMode] = useState('h2h'); // 'h2h' or 'pts'
+  // 'single' keeps the one-week tournament exactly as it was; 'playoff' runs a
+  // multi-week ladder across the chosen leagues. Both pick leagues the same
+  // way in step 1 — only step 2 differs, because a playoff has no participants
+  // to pick: its field is settled from the standings in its start week.
+  const [format, setFormat] = useState('single');
+  const [playoffLeagues, setPlayoffLeagues] = useState([]);
+  const [loadingPlayoffLeagues, setLoadingPlayoffLeagues] = useState(false);
   
   // Store league data: { leagueId: { name, users: [{ owner_id, username, points, rank }] } }
   const [leagueData, setLeagueData] = useState({});
@@ -306,6 +314,64 @@ function TournamentCreate({ userName: propUserName }) {
     } finally {
       setLoadingLeagueData(false);
     }
+  };
+
+  // A playoff needs only the leagues' ids and names. handleGetLeagueData below
+  // also pulls every roster and resolves every owner, which is what the
+  // participant dropdowns are built from — a playoff has no dropdowns, and the
+  // field is worked out server-side weeks from now, so none of that is fetched.
+  const handleGetPlayoffLeagues = async () => {
+    let chosen = [];
+
+    if (leagueSource === 'myOwnLeagues') {
+      if (selectedMyLeagues.length === 0) {
+        alert('Please select at least one league');
+        return;
+      }
+      chosen = selectedMyLeagues.map((id) => ({
+        id,
+        name: myLeagues.find((l) => l.id === id)?.name || `League ${id}`,
+      }));
+    } else {
+      const ids = leagueIds
+        .split('\n')
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0);
+      if (ids.length === 0) {
+        alert('Please enter at least one league ID');
+        return;
+      }
+
+      const duplicates = ids.filter((id, i) => ids.indexOf(id) !== i);
+      if (duplicates.length > 0) {
+        alert(`The same league is listed twice: ${duplicates[0]}`);
+        return;
+      }
+
+      setLoadingPlayoffLeagues(true);
+      try {
+        chosen = await Promise.all(
+          ids.map(async (id) => {
+            try {
+              const response = await fetch(`https://api.sleeper.app/v1/league/${id}`);
+              if (!response.ok) throw new Error('not found');
+              const league = await response.json();
+              return { id, name: league.name || `League ${id}` };
+            } catch {
+              // A name is cosmetic; a wrong id is not. Keep the row so the
+              // setup still lists it, and let the backend refuse it if it is
+              // not a real league.
+              return { id, name: `League ${id}` };
+            }
+          })
+        );
+      } finally {
+        setLoadingPlayoffLeagues(false);
+      }
+    }
+
+    setPlayoffLeagues(chosen);
+    setStep(2);
   };
 
   const handleParticipantChange = (index, field, value) => {
@@ -616,50 +682,89 @@ function TournamentCreate({ userName: propUserName }) {
         >
           ← Back
         </button>
-        <h1 className="tournament-create-title">Create Tournament</h1>
+        <h1 className="tournament-create-title">
+          {format === 'playoff' ? 'Create Playoff' : 'Create Tournament'}
+        </h1>
       </div>
 
       <form onSubmit={handleSubmit} className="tournament-create-form">
         <div className="tournament-form-section">
-          <label htmlFor="tournament-name" className="tournament-form-label">
-            Tournament Name
-          </label>
-          <input
-            type="text"
-            id="tournament-name"
-            className="tournament-form-input"
-            value={tournamentName}
-            onChange={(e) => setTournamentName(e.target.value)}
-            placeholder="Enter tournament name"
-            required
-          />
-        </div>
-
-        <div className="tournament-form-section">
-          <label className="tournament-form-label">Week</label>
+          <label className="tournament-form-label">Format</label>
           <div className="tournament-week-options">
             <label className="tournament-week-option">
               <input
                 type="radio"
-                name="week"
-                value={currentWeek}
-                checked={selectedWeek === currentWeek}
-                onChange={() => setSelectedWeek(currentWeek)}
+                name="format"
+                value="single"
+                checked={format === 'single'}
+                onChange={() => setFormat('single')}
               />
-              <span>Current Week ({currentWeek})</span>
+              <span>One week</span>
             </label>
             <label className="tournament-week-option">
               <input
                 type="radio"
-                name="week"
-                value={nextWeek}
-                checked={selectedWeek === nextWeek}
-                onChange={() => setSelectedWeek(nextWeek)}
+                name="format"
+                value="playoff"
+                checked={format === 'playoff'}
+                onChange={() => setFormat('playoff')}
               />
-              <span>Next Week ({nextWeek})</span>
+              <span>Multi-week playoff</span>
             </label>
           </div>
+          <p className="tournament-form-hint">
+            {format === 'playoff'
+              ? 'Consolidates several leagues into one ladder. Each week the lowest scorers drop out until one team is left.'
+              : 'One week, scored from the teams you pick. Head-to-head pairs or a single points table.'}
+          </p>
         </div>
+
+        {/* A playoff names itself and chooses its weeks in step 2, where the
+            rest of its settings are. */}
+        {format === 'single' && (
+          <>
+            <div className="tournament-form-section">
+              <label htmlFor="tournament-name" className="tournament-form-label">
+                Tournament Name
+              </label>
+              <input
+                type="text"
+                id="tournament-name"
+                className="tournament-form-input"
+                value={tournamentName}
+                onChange={(e) => setTournamentName(e.target.value)}
+                placeholder="Enter tournament name"
+                required
+              />
+            </div>
+
+            <div className="tournament-form-section">
+              <label className="tournament-form-label">Week</label>
+              <div className="tournament-week-options">
+                <label className="tournament-week-option">
+                  <input
+                    type="radio"
+                    name="week"
+                    value={currentWeek}
+                    checked={selectedWeek === currentWeek}
+                    onChange={() => setSelectedWeek(currentWeek)}
+                  />
+                  <span>Current Week ({currentWeek})</span>
+                </label>
+                <label className="tournament-week-option">
+                  <input
+                    type="radio"
+                    name="week"
+                    value={nextWeek}
+                    checked={selectedWeek === nextWeek}
+                    onChange={() => setSelectedWeek(nextWeek)}
+                  />
+                  <span>Next Week ({nextWeek})</span>
+                </label>
+              </div>
+            </div>
+          </>
+        )}
 
         {step === 1 ? (
           <>
@@ -802,13 +907,28 @@ function TournamentCreate({ userName: propUserName }) {
               <button
                 type="button"
                 className="tournament-submit-btn"
-                onClick={handleGetLeagueData}
-                disabled={loadingLeagueData || (leagueSource === 'myOwnLeagues' && selectedMyLeagues.length === 0)}
+                onClick={format === 'playoff' ? handleGetPlayoffLeagues : handleGetLeagueData}
+                disabled={
+                  loadingLeagueData ||
+                  loadingPlayoffLeagues ||
+                  (leagueSource === 'myOwnLeagues' && selectedMyLeagues.length === 0)
+                }
               >
-                {loadingLeagueData ? 'Loading...' : 'Get League Data'}
+                {loadingLeagueData || loadingPlayoffLeagues
+                  ? 'Loading...'
+                  : format === 'playoff'
+                    ? 'Next: playoff settings'
+                    : 'Get League Data'}
               </button>
             </div>
           </>
+        ) : format === 'playoff' ? (
+          <PlayoffLadderForm
+            leagues={playoffLeagues}
+            baseUrl={BASE_URL}
+            onBack={() => setStep(1)}
+            onCreated={() => navigate('/tournaments')}
+          />
         ) : (
           <>
             <div className="tournament-form-section">
