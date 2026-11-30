@@ -68,6 +68,75 @@ async function fetchScoringLeaguePoints(week) {
 }
 const DEFENSE_POSITIONS = new Set(['DST', 'DEF', 'D/ST', 'D', 'TEAM', 'TM']);
 
+// A week of salary rows is ~350 KB, so a handful of weeks fills the session
+// storage quota and setItem throws QuotaExceededError.
+//
+// That used to throw from inside the same try as the fetch, which abandoned the
+// fantasy points that had *already* arrived and left the page reporting "No
+// fantasy points data available for Week 12" — a cache failure breaking the very
+// thing the cache exists to speed up. Caching is an optimisation and is treated
+// as one here: every read and write is best-effort, and the data is returned
+// either way.
+export const SALARY_CACHE_TTL_MS = 60 * 60 * 1000;
+
+const salaryCacheKeyFor = (week) => `dfs_salaries_week_${week}`;
+
+/** Drop every cached week except `keep`, to win back room for it. */
+export function pruneSalaryCaches(keep) {
+  try {
+    Object.keys(sessionStorage)
+      .filter((key) => key.startsWith('dfs_salaries_week_') && !key.startsWith(keep))
+      .forEach((key) => sessionStorage.removeItem(key));
+  } catch (error) {
+    // Nothing to do about a storage that will not even enumerate.
+  }
+}
+
+/**
+ * A week's DFS salary rows, from the session cache when it is fresh.
+ *
+ * Shared by the two places that need them — the Proceed handler and the
+ * load-from-URL effect — which until now each carried their own copy of this,
+ * and so each carried the same bug.
+ */
+export async function loadWeekSalaries(week, fetchImpl = fetch) {
+  const key = salaryCacheKeyFor(week);
+
+  try {
+    const cached = sessionStorage.getItem(key);
+    const cachedAt = sessionStorage.getItem(`${key}_timestamp`);
+    if (cached && cachedAt && Date.now() - parseInt(cachedAt, 10) < SALARY_CACHE_TTL_MS) {
+      return JSON.parse(cached);
+    }
+  } catch (error) {
+    // An unreadable or corrupt entry is a reason to refetch, not to give up.
+    console.warn('Ignoring unreadable DFS salary cache:', error);
+  }
+
+  const salaryData = await fetchImpl(`${BASE_URL}/dfs-salaries/week/${week}`)
+    .then((res) => res.json());
+
+  const remember = () => {
+    sessionStorage.setItem(key, JSON.stringify(salaryData));
+    sessionStorage.setItem(`${key}_timestamp`, Date.now().toString());
+  };
+
+  try {
+    remember();
+  } catch (error) {
+    // Out of quota, or private browsing. Clear the other weeks and try once
+    // more, so a full store heals itself instead of staying full for ever.
+    pruneSalaryCaches(key);
+    try {
+      remember();
+    } catch (stillFull) {
+      console.warn('Could not cache DFS salaries; carrying on without it:', stillFull);
+    }
+  }
+
+  return salaryData;
+}
+
 // The salary rows arrive keyed "{id}_W{week}_D{date}", but every lookup in this
 // file asks for "{id}_W{week}". None of them matched, so no player ever had a
 // kickoff time, an injury status or a name from this source. Re-key on arrival,
@@ -309,25 +378,7 @@ function DFSResults() {
         });
         
         // Fetch other data from original endpoints
-        // Check cache first for DFS salaries
-        const salaryCacheKey = `dfs_salaries_week_${selectedWeek}`;
-        const cachedSalaryData = sessionStorage.getItem(salaryCacheKey);
-        const salaryCacheTimestamp = sessionStorage.getItem(`${salaryCacheKey}_timestamp`);
-        const now = Date.now();
-        const cacheExpiry = 60 * 60 * 1000; // 1 hour
-        
-        let salaryData;
-        if (cachedSalaryData && salaryCacheTimestamp && (now - parseInt(salaryCacheTimestamp)) < cacheExpiry) {
-          // Use cached data
-          salaryData = JSON.parse(cachedSalaryData);
-          console.log('DFS salary data loaded from cache');
-        } else {
-          // Fetch and cache
-          salaryData = await fetch(`${BASE_URL}/dfs-salaries/week/${selectedWeek}`).then(res => res.json());
-          sessionStorage.setItem(salaryCacheKey, JSON.stringify(salaryData));
-          sessionStorage.setItem(`${salaryCacheKey}_timestamp`, now.toString());
-          console.log('DFS salary data fetched and cached');
-        }
+        const salaryData = await loadWeekSalaries(selectedWeek);
         
         // Use Sleeper points directly - names, positions, teams come from dfsSalaryData
         const mergedFantasyData = { ...fantasyData };
@@ -1161,26 +1212,7 @@ function DFSResults() {
             fantasyData[sleeperId] = { fantasy_points: points, sleeper_id: sleeperId };
           });
           
-          // Fetch other data from original endpoints
-          // Check cache first for DFS salaries
-          const salaryCacheKey = `dfs_salaries_week_${selectedWeek}`;
-          const cachedSalaryData = sessionStorage.getItem(salaryCacheKey);
-          const salaryCacheTimestamp = sessionStorage.getItem(`${salaryCacheKey}_timestamp`);
-          const now = Date.now();
-          const cacheExpiry = 60 * 60 * 1000; // 1 hour
-          
-          let salaryData;
-          if (cachedSalaryData && salaryCacheTimestamp && (now - parseInt(salaryCacheTimestamp)) < cacheExpiry) {
-            // Use cached data
-            salaryData = JSON.parse(cachedSalaryData);
-            console.log('DFS salary data loaded from cache (from URL)');
-          } else {
-            // Fetch and cache
-            salaryData = await fetch(`${BASE_URL}/dfs-salaries/week/${selectedWeek}`).then(res => res.json());
-            sessionStorage.setItem(salaryCacheKey, JSON.stringify(salaryData));
-            sessionStorage.setItem(`${salaryCacheKey}_timestamp`, now.toString());
-            console.log('DFS salary data fetched and cached (from URL)');
-          }
+          const salaryData = await loadWeekSalaries(selectedWeek);
           
           // Use Sleeper points directly - names, positions, teams come from dfsSalaryData
           const mergedFantasyData = { ...fantasyData };
