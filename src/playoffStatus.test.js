@@ -1,4 +1,5 @@
 import {
+  participantKey,
   playoffStateLabel,
   playoffFieldLabel,
   playoffLadderLabel,
@@ -175,21 +176,66 @@ describe("weeksPlayed", () => {
   });
 });
 
+describe("participantKey", () => {
+  it("is the league and the owner, not the owner alone", () => {
+    expect(participantKey({ league: "L1", playerid: "a1" })).toBe("L1:a1");
+  });
+
+  it("keeps two teams of one owner apart", () => {
+    // The production bug: one person owning a team in two of the chosen
+    // leagues had both teams treated as one.
+    expect(participantKey({ league: "L1", playerid: "o1" })).not.toBe(
+      participantKey({ league: "L2", playerid: "o1" })
+    );
+  });
+
+  it("uses a stored key when there is one", () => {
+    expect(participantKey({ key: "given", league: "L1", playerid: "a1" })).toBe(
+      "given"
+    );
+  });
+
+  it("is nothing for nothing", () => {
+    expect(participantKey(null)).toBeNull();
+  });
+});
+
 describe("runFor", () => {
   it("collects the weeks a team played, oldest first", () => {
-    const run = runFor(PLAYED, "a1");
+    const run = runFor(PLAYED, "L1:a1");
     expect(run.rows.map((r) => r.week)).toEqual([15, 16]);
     expect(run.total).toBe(240);
   });
 
   it("stops at the week a team went out", () => {
-    const run = runFor(PLAYED, "a4");
+    const run = runFor(PLAYED, "L1:a4");
     expect(run.rows.map((r) => r.week)).toEqual([15]);
     expect(run.total).toBe(90);
   });
 
   it("is empty for a team that never appears", () => {
-    expect(runFor(PLAYED, "nobody")).toEqual({ rows: [], total: 0 });
+    expect(runFor(PLAYED, "L1:nobody")).toEqual({ rows: [], total: 0 });
+  });
+
+  it("does not mix up two teams of the same owner", () => {
+    // Both are owner o1; only the league tells them apart. Keyed on the owner,
+    // whichever row came first in each week was attributed to both.
+    const twoTeams = {
+      ...PLAYED,
+      participants: [
+        { ...participant("o1", "carnade", 1), league: "L1", league_name: "Alpha" },
+        { ...participant("o1", "carnade", 2), league: "L2", league_name: "Beta" },
+      ],
+      results: {
+        15: [
+          { ...weekRow("o1", "carnade", 150.0, 1, true), league: "L1" },
+          { ...weekRow("o1", "carnade", 60.0, 2, false), league: "L2" },
+        ],
+      },
+    };
+
+    expect(runFor(twoTeams, "L1:o1").total).toBe(150);
+    expect(runFor(twoTeams, "L2:o1").total).toBe(60);
   });
 });
 
@@ -253,5 +299,30 @@ describe("standingsTable", () => {
 
   it("is empty for a scheduled playoff with no field", () => {
     expect(standingsTable(SCHEDULED)).toEqual({ weeks: [], rows: [] });
+  });
+
+  it("keeps both of an owner's teams as separate rows", () => {
+    const twoTeams = {
+      ...PLAYED,
+      participants: [
+        { ...participant("o1", "carnade", 1), league: "L1", league_name: "Alpha" },
+        { ...participant("o1", "carnade", 2, 15), league: "L2", league_name: "Beta" },
+      ],
+      results: {
+        15: [
+          { ...weekRow("o1", "carnade", 150.0, 1, true), league: "L1" },
+          { ...weekRow("o1", "carnade", 60.0, 2, false), league: "L2" },
+        ],
+      },
+    };
+
+    const { rows } = standingsTable(twoTeams);
+    expect(rows).toHaveLength(2);
+    // The surviving team first, each with its own score rather than a shared one.
+    expect(rows[0].league).toBe("L1");
+    expect(rows[0].total).toBe(150);
+    expect(rows[1].league).toBe("L2");
+    expect(rows[1].total).toBe(60);
+    expect(rows[1].out).toBe(15);
   });
 });

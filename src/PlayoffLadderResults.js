@@ -3,6 +3,7 @@ import {
   playoffStateLabel,
   playoffFieldLabel,
   playoffLadderLabel,
+  participantKey,
   weeksPlayed,
   standingsTable,
 } from './playoffStatus';
@@ -98,7 +99,7 @@ function PlayoffLadderResults({ entry }) {
               <tbody>
                 {rows.map((row) => (
                   <tr
-                    key={row.playerid}
+                    key={participantKey(row)}
                     className={row.out != null ? 'plr-row-out' : 'plr-row-in'}
                   >
                     <td className="plr-td-seed">{row.seed}</td>
@@ -172,7 +173,7 @@ function PlayoffLadderResults({ entry }) {
                   <ol className="plr-week-list">
                     {rowsForWeek.map((row) => (
                       <li
-                        key={row.playerid}
+                        key={participantKey(row)}
                         className={
                           row.advanced
                             ? 'plr-week-row plr-week-row-through'
@@ -221,7 +222,7 @@ function PlayoffLadderResults({ entry }) {
               .slice()
               .sort((a, b) => (a.seed || 0) - (b.seed || 0))
               .map((row) => (
-                <li key={row.playerid} className="plr-week-row">
+                <li key={participantKey(row)} className="plr-week-row">
                   <span className="plr-week-rank">{row.seed}</span>
                   <span className="plr-week-name">{row.playername}</span>
                   <span className="plr-week-league">
