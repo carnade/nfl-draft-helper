@@ -1,4 +1,4 @@
-import { describeRun, runWhen } from "./DFSManage";
+import { describeRun, runWhen, describeCookie, RUNS_SHOWN } from "./DFSManage";
 
 // The scrape history's two pure pieces. The component around them needs an
 // organiser login and half a dozen fetches, which is why these were pulled out
@@ -105,5 +105,53 @@ describe("runWhen", () => {
   it("is empty for nothing at all", () => {
     expect(runWhen(null)).toBe("");
     expect(runWhen("")).toBe("");
+  });
+});
+
+describe("describeCookie", () => {
+  // The backend has reported cookie_source and cookie_stored_at since the local
+  // refresher was built, and nothing displayed them — so the page could say
+  // only whether *a* cookie existed, not whether it was the fresh stored one or
+  // a months-old environment variable.
+
+  it("says when a stored cookie was last refreshed", () => {
+    const text = describeCookie({
+      cookie_source: "store",
+      cookie_stored_at: "2026-11-30T07:31:44+00:00",
+      cookie_configured: true,
+    });
+    expect(text).toMatch(/from the store/i);
+    expect(text).toMatch(/30/);
+  });
+
+  it("copes with a stored cookie that has no date", () => {
+    expect(
+      describeCookie({ cookie_source: "store", cookie_stored_at: null })
+    ).toBe("Cookie from the store.");
+  });
+
+  it("points out that the environment variable costs a redeploy", () => {
+    // Which is the whole reason the stored cookie exists.
+    const text = describeCookie({ cookie_source: "env", cookie_stored_at: null });
+    expect(text).toMatch(/DFF_COOKIE/);
+    expect(text).toMatch(/redeploy/);
+  });
+
+  it("says plainly when there is no cookie at all", () => {
+    expect(describeCookie({ cookie_source: null })).toMatch(/no cookie/i);
+  });
+
+  it("is empty before the status has loaded", () => {
+    expect(describeCookie(null)).toBe("");
+    expect(describeCookie(undefined)).toBe("");
+  });
+});
+
+describe("RUNS_SHOWN", () => {
+  it("is about a week of scrapes", () => {
+    // Measured against the real history: 25 runs spanned 12.2 days, so two a
+    // day. Ten would have been five days — less than the week asked for.
+    expect(RUNS_SHOWN).toBe(14);
+    expect(RUNS_SHOWN / 2).toBeGreaterThanOrEqual(7);
   });
 });
