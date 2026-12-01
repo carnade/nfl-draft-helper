@@ -37,6 +37,37 @@ const RUN_LABEL = {
 // counts belong here with every other good run's.
 const SUCCEEDED = new Set(['ok', 'fallback']);
 
+// How many scrapes to list before the rest are folded away.
+//
+// Measured against the real history: 25 stored runs spanned 12.2 days, so the
+// rate is almost exactly 2 a day — one scheduled at 15:00 UTC, plus the extra
+// Wednesday run, boot scrapes after a redeploy and the odd retry. Fourteen is
+// therefore about a week, which is the useful default; the full store is a
+// little under a fortnight and one click away.
+export const RUNS_SHOWN = 14;
+
+// Where the cookie comes from, in a line.
+//
+// Reported by /admin/dfs-salaries/runs since the local refresher was built, and
+// never shown until now — so the page could say only whether *a* cookie existed,
+// not whether it was the fresh stored one or a months-old environment variable.
+//
+// It describes the present, not any particular run: the scrape reads the store
+// on every run, so this is where the next one will look.
+export function describeCookie(status) {
+  if (!status) return '';
+  if (status.cookie_source === 'store') {
+    const when = runWhen(status.cookie_stored_at);
+    return when
+      ? `Cookie from the store, refreshed ${when}.`
+      : 'Cookie from the store.';
+  }
+  if (status.cookie_source === 'env') {
+    return 'Cookie from the DFF_COOKIE environment variable — refreshing it needs a redeploy.';
+  }
+  return 'No cookie anywhere, so the scrape sees only the logged-out preview.';
+}
+
 export function describeRun(run) {
   if (!run) return '';
   if (!SUCCEEDED.has(run.outcome)) return run.error || 'no reason recorded';
@@ -106,6 +137,8 @@ function DFSManage() {
   const [refreshingDfs, setRefreshingDfs] = useState(false);
   const [dfsStatus, setDfsStatus] = useState(null);
   const [scrapeRuns, setScrapeRuns] = useState(null);
+  // The history is a fortnight long; a week of it is enough to read at a glance.
+  const [allRuns, setAllRuns] = useState(false);
   // The /admin routes are gated on an organiser's Sleeper login, so they are no
   // longer reachable from a browser tab. These are the ones worth a button.
   const [runningTask, setRunningTask] = useState(null);
@@ -794,17 +827,24 @@ function DFSManage() {
           {(scrapeRuns.cookie_looks_stale ||
             scrapeRuns.runs[0]?.outcome === 'fallback') && (
             <p className="dfs-manage-scrape-alert">
-              The last run was served the logged-out preview. The slate itself came
-              through — it was read from DailyFantasyFuel's own data feed instead —
-              but without the last-5, last-10 and season average columns. Replace
-              DFF_COOKIE with a fresh session cookie to get those back.
+              <strong>Refresh DFF Cookie is needed.</strong> The last run was
+              served the logged-out preview. The slate itself came through — it
+              was read from DailyFantasyFuel's own data feed instead — but
+              without the last-5, last-10 and season average columns. Run{' '}
+              <code>./refresh_dff_cookie.py</code> to get those back; it takes
+              effect on the next scrape, with no redeploy.
             </p>
           )}
           {!scrapeRuns.cookie_configured && (
             <p className="dfs-manage-scrape-alert">
-              No DFF_COOKIE is set, so the scrape sees only the logged-out preview.
+              <strong>Refresh DFF Cookie is needed.</strong> There is no cookie
+              at all, so the scrape sees only the logged-out preview.
             </p>
           )}
+
+          <p className="dfs-manage-scrape-cookie">
+            {describeCookie(scrapeRuns)}
+          </p>
 
           <p className="dfs-manage-scrape-summary">
             {scrapeRuns.last_ok ? (
@@ -828,17 +868,30 @@ function DFSManage() {
                 </tr>
               </thead>
               <tbody>
-                {scrapeRuns.runs.map((run) => (
-                  <tr key={run.at} className={`is-${run.outcome}`}>
-                    <td>{runWhen(run.at)}</td>
-                    <td className="dfs-manage-scrape-outcome">
-                      {RUN_LABEL[run.outcome] || run.outcome}
-                    </td>
-                    <td>{describeRun(run)}</td>
-                  </tr>
-                ))}
+                {(allRuns ? scrapeRuns.runs : scrapeRuns.runs.slice(0, RUNS_SHOWN))
+                  .map((run) => (
+                    <tr key={run.at} className={`is-${run.outcome}`}>
+                      <td>{runWhen(run.at)}</td>
+                      <td className="dfs-manage-scrape-outcome">
+                        {RUN_LABEL[run.outcome] || run.outcome}
+                      </td>
+                      <td>{describeRun(run)}</td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
+          )}
+
+          {scrapeRuns.runs.length > RUNS_SHOWN && (
+            <button
+              type="button"
+              className="dfs-manage-scrape-more"
+              onClick={() => setAllRuns((shown) => !shown)}
+            >
+              {allRuns
+                ? `Show the last ${RUNS_SHOWN}`
+                : `Show all ${scrapeRuns.runs.length}`}
+            </button>
           )}
         </div>
       )}
