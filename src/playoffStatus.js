@@ -62,6 +62,24 @@ export function playoffLooksAbandoned(row, leagueWeek) {
   return Number(leagueWeek) > Number(row.start_week);
 }
 
+/**
+ * A field entry's identity: its league *and* its owner, never the owner alone.
+ *
+ * `playerid` is a Sleeper owner id, and one person can own a team in several of
+ * the chosen leagues — normal when the leagues are all one person's. Two of
+ * their teams can both qualify, and they are two separate entries.
+ *
+ * Keyed on playerid alone, a lookup found whichever of an owner's teams came
+ * first and attributed its scores to both. The backend had the same fault in
+ * the cut itself, where it left 8 teams standing out of a field of 12 cut to 6.
+ *
+ * Derived when absent, so playoffs stored before keys existed still read.
+ */
+export function participantKey(row) {
+  if (!row) return null;
+  return row.key || `${row.league}:${row.playerid}`;
+}
+
 /** Playoff weeks newest first, as the results page lists them. */
 export function weeksPlayed(entry) {
   const results = (entry && entry.results) || {};
@@ -79,7 +97,7 @@ export function weeksPlayed(entry) {
  * week records are what the standings are and a participant only carries the
  * week it went out in.
  */
-export function runFor(entry, playerid) {
+export function runFor(entry, key) {
   const results = (entry && entry.results) || {};
   const weeks = Object.keys(results)
     .map(Number)
@@ -88,7 +106,9 @@ export function runFor(entry, playerid) {
 
   const rows = [];
   weeks.forEach((week) => {
-    const row = (results[String(week)] || []).find((r) => r.playerid === playerid);
+    const row = (results[String(week)] || []).find(
+      (r) => participantKey(r) === key
+    );
     if (row) rows.push({ ...row, week });
   });
 
@@ -113,7 +133,7 @@ export function standingsTable(entry) {
   const weeks = weeksPlayed(entry).slice().sort((a, b) => a - b);
 
   const rows = participants.map((participant) => {
-    const run = runFor(entry, participant.playerid);
+    const run = runFor(entry, participantKey(participant));
     const byWeek = {};
     run.rows.forEach((row) => {
       byWeek[row.week] = row;
