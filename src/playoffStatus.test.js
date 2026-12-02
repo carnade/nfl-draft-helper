@@ -5,6 +5,7 @@ import {
   bubbleTeams,
   fieldMovement,
   hasMovement,
+  preliminaryWeek,
   playoffStateLabel,
   playoffFieldLabel,
   playoffLadderLabel,
@@ -505,5 +506,84 @@ describe("fieldMovement", () => {
       provisional: { changes: { since_week: 12, in: "nope", out: null } },
     };
     expect(fieldMovement(broken)).toEqual({ sinceWeek: 12, in: [], out: [] });
+  });
+});
+
+// ── A week read but not settled ────────────────────────────────────────────
+//
+// Tuesday reads the finished week and marks who would go through; Wednesday
+// makes it so. The gap exists because the cut cannot be undone while the NFL
+// is still correcting stats, and the boundary runs a point or two.
+
+const READ_NOT_SETTLED = {
+  ...RUNNING,
+  week: 16,
+  preliminary: {
+    week: 16,
+    advancing: 4,
+    is_final_week: false,
+    computed_at: "2026-12-08T08:30:02+00:00",
+    rows: [
+      { ...weekRow("a1", "anna", 142.6, 1, true), league: "L1",
+        would_advance: true },
+      { ...weekRow("a2", "bjorn", 120.1, 2, true), league: "L1",
+        would_advance: true },
+      { ...weekRow("b1", "frida", 118.9, 3, true), league: "L2",
+        would_advance: true },
+      { ...weekRow("b2", "gustav", 110.4, 4, true), league: "L2",
+        would_advance: true },
+      { ...weekRow("a3", "carl", 109.2, 5, false), league: "L1",
+        would_advance: false },
+    ],
+  },
+};
+
+describe("preliminaryWeek", () => {
+  it("reports the week, the rows and where the cut would fall", () => {
+    const read = preliminaryWeek(READ_NOT_SETTLED);
+    expect(read.week).toBe(16);
+    expect(read.advancing).toBe(4);
+    expect(read.rows).toHaveLength(5);
+    expect(read.isFinalWeek).toBe(false);
+  });
+
+  it("carries who would go through and who would not", () => {
+    const read = preliminaryWeek(READ_NOT_SETTLED);
+    expect(read.rows.filter((r) => r.would_advance)).toHaveLength(4);
+    expect(read.rows.filter((r) => !r.would_advance).map((r) => r.playername))
+      .toEqual(["carl"]);
+  });
+
+  it("marks a final week, which cuts nobody", () => {
+    const final = {
+      ...READ_NOT_SETTLED,
+      preliminary: {
+        ...READ_NOT_SETTLED.preliminary,
+        advancing: null,
+        is_final_week: true,
+      },
+    };
+    const read = preliminaryWeek(final);
+    expect(read.advancing).toBeNull();
+    expect(read.isFinalWeek).toBe(true);
+  });
+
+  it("is null once the week has been settled", () => {
+    // The backend clears it on scoring, so the page never shows one week
+    // twice — once settled and once not.
+    expect(preliminaryWeek(RUNNING)).toBeNull();
+    expect(preliminaryWeek(FINISHED)).toBeNull();
+  });
+
+  it("is null rather than throwing on a malformed value", () => {
+    expect(preliminaryWeek({ preliminary: "nonsense" })).toBeNull();
+    expect(preliminaryWeek({ preliminary: { rows: "nope" } })).toBeNull();
+    expect(preliminaryWeek(null)).toBeNull();
+  });
+
+  it("does not disturb the settled standings", () => {
+    // A read week is a view; the standings are built from results only.
+    const { weeks } = standingsTable(READ_NOT_SETTLED);
+    expect(weeks).toEqual([]);
   });
 });

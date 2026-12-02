@@ -9,6 +9,7 @@ import {
   bubbleTeams,
   fieldMovement,
   hasMovement,
+  preliminaryWeek,
   weeksPlayed,
   standingsTable,
 } from './playoffStatus';
@@ -81,6 +82,63 @@ function PlayoffLadderResults({ entry }) {
           <span className="plr-winner-name">{entry.winner.playername}</span>
           <span className="plr-winner-league">{entry.winner.league_name}</span>
           <Points value={entry.winner.points} />
+        </div>
+      )}
+
+      {preliminaryWeek(entry) && (
+        <div className="plr-section">
+          <h2 className="plr-heading">
+            Week {preliminaryWeek(entry).week} — preliminary
+          </h2>
+          <p className="plr-provisional-warn">
+            {preliminaryWeek(entry).isFinalWeek
+              ? 'Every game has been played, but this is not final and no winner is declared yet.'
+              : 'Every game has been played, but this is not final and nobody is out yet.'}
+            {' '}The cut is made Wednesday morning, because the NFL corrects
+            stats into midweek and being eliminated cannot be undone.
+          </p>
+          <ol className="plr-week-list">
+            {preliminaryWeek(entry).rows.map((row, index) => (
+              <li
+                key={participantKey(row)}
+                className={
+                  row.would_advance
+                    ? 'plr-week-row plr-prelim-in'
+                    : 'plr-week-row plr-prelim-out'
+                }
+                data-cut={
+                  preliminaryWeek(entry).advancing != null &&
+                  index + 1 === preliminaryWeek(entry).advancing
+                    ? 'last'
+                    : undefined
+                }
+              >
+                <span className="plr-week-rank">{row.rank}</span>
+                <span className="plr-week-name">{row.playername}</span>
+                <span className="plr-week-league">{row.league_name}</span>
+                <Points value={row.points} />
+                {preliminaryWeek(entry).advancing != null && (
+                  <span
+                    className={
+                      row.would_advance
+                        ? 'plr-tag plr-tag-through'
+                        : 'plr-tag plr-tag-out'
+                    }
+                  >
+                    {row.would_advance ? 'would go through' : 'would go out'}
+                  </span>
+                )}
+                {row.tied && (
+                  <span
+                    className="plr-tag plr-tag-tied"
+                    title="Level on the week; the place would be decided on season points, then on seed."
+                  >
+                    tied
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
         </div>
       )}
 

@@ -432,3 +432,19 @@
   white-space: nowrap;
   cursor: help;
 }
+
+/* ── A week read but not settled ────────────────────────────────────────────
+ *
+ * Tuesday's reading. The line between "would go through" and "would go out" is
+ * drawn, because where the cut currently falls is the whole question — but it
+ * is dashed, since nothing has been decided.
+ */
+.plr-prelim-out {
+  opacity: 0.75;
+}
+
+.plr-week-row[data-cut="last"] {
+  border-bottom: 2px dashed hsl(38 92% 50% / 0.8);
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.1rem;
+}

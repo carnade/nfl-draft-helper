@@ -140,6 +140,27 @@ export function hasMovement(entry) {
   return !!movement && (movement.in.length > 0 || movement.out.length > 0);
 }
 
+/**
+ * The week that has been read but not settled, or null.
+ *
+ * Tuesday reads the finished week and marks who would go through; Wednesday
+ * makes it so. The gap exists because the cut cannot be undone and the
+ * boundary is tight — a point or two on real playoffs — while the NFL issues
+ * stat corrections into midweek.
+ *
+ * Gone once the week is settled, so the page never shows one week twice.
+ */
+export function preliminaryWeek(entry) {
+  const preliminary = (entry && entry.preliminary) || null;
+  if (!preliminary || !Array.isArray(preliminary.rows)) return null;
+  return {
+    week: preliminary.week ?? null,
+    rows: preliminary.rows,
+    advancing: preliminary.advancing ?? null,
+    isFinalWeek: !!preliminary.is_final_week,
+  };
+}
+
 /** Playoff weeks newest first, as the results page lists them. */
 export function weeksPlayed(entry) {
   const results = (entry && entry.results) || {};

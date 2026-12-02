@@ -41,6 +41,15 @@ export default function Changelog() {
   // Example entries — add new entries as needed
   const entries = [
     {
+      date: "2026-12-03",
+      title: "Playoff results on Tuesday, decided on Wednesday",
+      items: [
+        "A playoff week is now read on Tuesday morning, once every game including Monday night has been played. You can see what everyone scored and where the cut currently falls.",
+        "Nobody is knocked out on Tuesday though. The NFL keeps correcting stats into midweek, and the line between going through and going out is often a point or two \u2014 on the current playoffs it has been as little as 1.2. Being eliminated cannot be undone, so the cut itself still happens Wednesday morning, from whatever the numbers say by then.",
+        "So Tuesday shows the week marked \"preliminary\", with who would go through and who would go out either side of a dashed line, and Wednesday makes it so. If a correction moves someone over the line in between, Wednesday uses the corrected figure.",
+      ],
+    },
+    {
       date: "2026-12-02",
       title: "A playoff now shows who is in line before it starts",
       items: [
