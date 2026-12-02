@@ -408,24 +408,41 @@ describe("bubbleTeams", () => {
       bubble: [
         { league: "L2", playerid: "b5", playername: "johan",
           league_name: "Beta", leagie_position: "5",
-          qualifying_points: 1050, behind: 1.58 },
+          qualifying_points: 1050, behind: 1.58, nearest: true },
         { league: "L1", playerid: "a5", playername: "erik",
           league_name: "Alpha", leagie_position: "5",
-          qualifying_points: 1100, behind: 100 },
+          qualifying_points: 1100, behind: 40, nearest: true },
+        { league: "L1", playerid: "a6", playername: "frank",
+          league_name: "Alpha", leagie_position: "6",
+          qualifying_points: 1060, behind: 55, nearest: false },
       ],
     },
   };
 
-  it("returns the nearest misses", () => {
+  it("returns everyone still chasing, not just the nearest misses", () => {
     expect(bubbleTeams(withBubble).map((t) => t.playername)).toEqual([
       "johan",
       "erik",
+      "frank",
     ]);
   });
 
   it("keeps the order the backend chose, closest first", () => {
     // Sorted there rather than here, so the page cannot disagree with the API.
-    expect(bubbleTeams(withBubble).map((t) => t.behind)).toEqual([1.58, 100]);
+    expect(bubbleTeams(withBubble).map((t) => t.behind)).toEqual([1.58, 40, 55]);
+  });
+
+  it("marks which rows are their league's next in line", () => {
+    // Two leagues, three rows: Alpha contributes its next in line and one
+    // more behind them.
+    const rows = bubbleTeams(withBubble);
+    expect(rows.filter((t) => t.nearest).map((t) => t.playername)).toEqual([
+      "johan",
+      "erik",
+    ]);
+    expect(rows.filter((t) => !t.nearest).map((t) => t.playername)).toEqual([
+      "frank",
+    ]);
   });
 
   it("is empty when there is none", () => {

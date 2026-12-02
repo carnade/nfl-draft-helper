@@ -107,14 +107,29 @@ function PlayoffLadderResults({ entry }) {
 
               {bubbleTeams(entry).length > 0 && (
                 <>
-                  <h3 className="plr-subheading">Closest to getting in</h3>
+                  <h3 className="plr-subheading">Still chasing</h3>
                   <ul className="plr-bubble">
                     {bubbleTeams(entry).map((team) => (
-                      <li key={participantKey(team)} className="plr-bubble-row">
+                      <li
+                        key={participantKey(team)}
+                        className={
+                          team.nearest
+                            ? 'plr-bubble-row plr-bubble-next'
+                            : 'plr-bubble-row'
+                        }
+                      >
                         <span className="plr-week-name">{team.playername}</span>
                         <span className="plr-week-league">
                           {team.league_name} #{team.leagie_position}
                         </span>
+                        {team.nearest && (
+                          <span
+                            className="plr-bubble-tag"
+                            title="The first team outside the cut in its league"
+                          >
+                            next in line
+                          </span>
+                        )}
                         <Points value={team.qualifying_points} />
                         <span className="plr-bubble-gap">
                           {Number(team.behind).toFixed(1)} behind
@@ -123,8 +138,9 @@ function PlayoffLadderResults({ entry }) {
                     ))}
                   </ul>
                   <p className="plr-note">
-                    The nearest miss in each league, and how far it is off that
-                    league's cut.
+                    How far each is off its own league's cut. Every league's next
+                    in line is here however far back it is, along with anyone
+                    else within about one week's scoring of getting in.
                   </p>
                 </>
               )}

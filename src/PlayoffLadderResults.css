@@ -414,3 +414,21 @@
     color: hsl(0 80% 72%);
   }
 }
+
+/* A league's next in line, as against the others still chasing behind it. */
+.plr-bubble-next .plr-week-name {
+  font-weight: 700;
+}
+
+.plr-bubble-tag {
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: hsl(var(--foreground) / 0.08);
+  color: hsl(var(--foreground) / 0.6);
+  font-size: 0.5625rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: help;
+}
