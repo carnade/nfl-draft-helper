@@ -1,4 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { SEASON } from './contenderLoad';
+import {
+  liveWeek,
+  fetchLeagueWeek,
+  fetchGameStates,
+  fetchPlayerTeams,
+} from './playoffLive';
 import {
   playoffStateLabel,
   playoffFieldLabel,
@@ -48,7 +55,81 @@ function FieldList({ teams, pointsLabel }) {
   );
 }
 
-function PlayoffLadderResults({ entry }) {
+/**
+ * The week in progress, fetched from Sleeper on every load.
+ *
+ * The single-week tournament has always done this; a playoff showed nothing
+ * until the backend had scored the week. Only unauthenticated calls are used,
+ * so the page works for anyone holding the link — which is why player teams
+ * come from our own backend rather than Sleeper's player_map, that needing a
+ * login the viewer may not have.
+ */
+function useLiveWeek(entry, baseUrl, reloadKey) {
+  const [live, setLive] = useState(null);
+  const leagueIds = useMemo(
+    () => (entry?.leagues || []).map((l) => l.league_id).join(','),
+    [entry]
+  );
+
+  useEffect(() => {
+    if (!entry || entry.status !== 'running') {
+      setLive(null);
+      return undefined;
+    }
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const ids = leagueIds ? leagueIds.split(',') : [];
+        const perLeague = await Promise.all(
+          ids.map((id) => fetchLeagueWeek(id, entry.week))
+        );
+
+        const pointsByLeague = {};
+        const rostersByLeague = {};
+        ids.forEach((id, index) => {
+          pointsByLeague[id] = perLeague[index].points;
+          rostersByLeague[id] = perLeague[index].players;
+        });
+
+        // Only the rosters still in it need resolving to teams.
+        const wanted = [];
+        (entry.participants || [])
+          .filter((p) => p.eliminated_week == null)
+          .forEach((p) => {
+            ((rostersByLeague[p.league] || {})[p.playerid] || []).forEach((id) =>
+              wanted.push(String(id))
+            );
+          });
+
+        const [gameStates, teamOf] = await Promise.all([
+          fetchGameStates(entry.week, SEASON),
+          fetchPlayerTeams(wanted, baseUrl),
+        ]);
+
+        if (cancelled) return;
+        setLive(liveWeek(entry, {
+          pointsByLeague, rostersByLeague, teamOf, gameStates,
+        }));
+      } catch (error) {
+        // Live scores are a courtesy; the settled standings below do not
+        // depend on them, so a failure shows nothing rather than an error.
+        console.error('Could not read the playoff week live:', error);
+        if (!cancelled) setLive(null);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry?.id, entry?.week, entry?.status, leagueIds, baseUrl, reloadKey]);
+
+  return live;
+}
+
+function PlayoffLadderResults({ entry, baseUrl, reloadKey }) {
+  const live = useLiveWeek(entry, baseUrl, reloadKey);
   const weeks = weeksPlayed(entry);
   const { weeks: columns, rows } = standingsTable(entry);
   const [openWeek, setOpenWeek] = useState(weeks[0] ?? null);
@@ -81,6 +162,67 @@ function PlayoffLadderResults({ entry }) {
           <span className="plr-winner-name">{entry.winner.playername}</span>
           <span className="plr-winner-league">{entry.winner.league_name}</span>
           <Points value={entry.winner.points} />
+        </div>
+      )}
+
+      {live && (
+        <div className="plr-section">
+          <h2 className="plr-heading">Week {live.week} — as it stands</h2>
+          <p className="plr-live-note">
+            Live from Sleeper, and nothing here is settled.{' '}
+            {live.isFinalWeek
+              ? 'No winner is declared until Wednesday morning.'
+              : 'The cut is made Wednesday morning, because the NFL corrects stats into midweek and being eliminated cannot be undone.'}
+          </p>
+          <ol className="plr-week-list">
+            {live.rows.map((row, index) => (
+              <li
+                key={participantKey(row)}
+                className={
+                  row.wouldAdvance
+                    ? 'plr-week-row plr-prelim-in'
+                    : 'plr-week-row plr-prelim-out'
+                }
+                data-cut={
+                  live.advancing != null && index + 1 === live.advancing
+                    ? 'last'
+                    : undefined
+                }
+              >
+                <span className="plr-week-rank">{row.rank}</span>
+                <span className="plr-week-name">{row.playername}</span>
+                <span className="plr-week-league">{row.league_name}</span>
+                {row.progress && row.progress.total > 0 && (
+                  <span
+                    className="plr-live-progress"
+                    title="Players whose game has finished. Best ball, so the whole roster counts."
+                  >
+                    {row.progress.played} of {row.progress.total} played
+                  </span>
+                )}
+                <Points value={row.points} />
+                {live.advancing != null && (
+                  <span
+                    className={
+                      row.wouldAdvance
+                        ? 'plr-tag plr-tag-through'
+                        : 'plr-tag plr-tag-out'
+                    }
+                  >
+                    {row.wouldAdvance ? 'would go through' : 'would go out'}
+                  </span>
+                )}
+                {row.tied && (
+                  <span
+                    className="plr-tag plr-tag-tied"
+                    title="Level on the week; the place would be decided on season points, then on seed."
+                  >
+                    tied
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
         </div>
       )}
 
