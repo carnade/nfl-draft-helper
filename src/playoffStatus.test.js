@@ -2,6 +2,9 @@ import {
   participantKey,
   provisionalTeams,
   provisionalNote,
+  bubbleTeams,
+  fieldMovement,
+  hasMovement,
   playoffStateLabel,
   playoffFieldLabel,
   playoffLadderLabel,
@@ -394,5 +397,96 @@ describe("provisionalNote", () => {
   it("never claims a selection for a playoff already running", () => {
     // The backend clears it on resolving, so this is belt and braces.
     expect(provisionalNote({ ...RUNNING, provisional: undefined })).toBe("");
+  });
+});
+
+describe("bubbleTeams", () => {
+  const withBubble = {
+    ...WAITING,
+    provisional: {
+      ...WAITING.provisional,
+      bubble: [
+        { league: "L2", playerid: "b5", playername: "johan",
+          league_name: "Beta", leagie_position: "5",
+          qualifying_points: 1050, behind: 1.58 },
+        { league: "L1", playerid: "a5", playername: "erik",
+          league_name: "Alpha", leagie_position: "5",
+          qualifying_points: 1100, behind: 100 },
+      ],
+    },
+  };
+
+  it("returns the nearest misses", () => {
+    expect(bubbleTeams(withBubble).map((t) => t.playername)).toEqual([
+      "johan",
+      "erik",
+    ]);
+  });
+
+  it("keeps the order the backend chose, closest first", () => {
+    // Sorted there rather than here, so the page cannot disagree with the API.
+    expect(bubbleTeams(withBubble).map((t) => t.behind)).toEqual([1.58, 100]);
+  });
+
+  it("is empty when there is none", () => {
+    expect(bubbleTeams(WAITING)).toEqual([]);
+    expect(bubbleTeams(SCHEDULED)).toEqual([]);
+    expect(bubbleTeams(null)).toEqual([]);
+  });
+
+  it("is empty rather than throwing on a malformed value", () => {
+    expect(bubbleTeams({ provisional: { bubble: "nope" } })).toEqual([]);
+  });
+});
+
+describe("fieldMovement", () => {
+  const moved = {
+    ...WAITING,
+    provisional: {
+      ...WAITING.provisional,
+      changes: {
+        since_week: 12,
+        in: [{ league: "L1", playerid: "a5", playername: "erik",
+               league_name: "Alpha", qualifying_points: 1250 }],
+        out: [{ league: "L1", playerid: "a4", playername: "dina",
+                league_name: "Alpha", qualifying_points: 1200 }],
+      },
+    },
+  };
+
+  it("reports who came in and who fell out, and since when", () => {
+    const movement = fieldMovement(moved);
+    expect(movement.sinceWeek).toBe(12);
+    expect(movement.in.map((t) => t.playername)).toEqual(["erik"]);
+    expect(movement.out.map((t) => t.playername)).toEqual(["dina"]);
+  });
+
+  it("is null on a first reckoning, not an empty diff", () => {
+    // The backend sends null there, and the difference matters: null means
+    // there was nothing to compare, empty means nothing moved.
+    expect(fieldMovement(WAITING)).toBeNull();
+    expect(fieldMovement({ provisional: { changes: null } })).toBeNull();
+    expect(fieldMovement(null)).toBeNull();
+  });
+
+  it("distinguishes compared-and-unchanged from never-compared", () => {
+    const unchanged = {
+      ...WAITING,
+      provisional: {
+        ...WAITING.provisional,
+        changes: { since_week: 12, in: [], out: [] },
+      },
+    };
+    expect(fieldMovement(unchanged)).not.toBeNull();
+    expect(hasMovement(unchanged)).toBe(false);
+    expect(hasMovement(moved)).toBe(true);
+    expect(hasMovement(WAITING)).toBe(false);
+  });
+
+  it("copes with malformed lists", () => {
+    const broken = {
+      provisional: { changes: { since_week: 12, in: "nope", out: null } },
+    };
+    expect(fieldMovement(broken)).toEqual({ sinceWeek: 12, in: [], out: [] });
   });
 });

@@ -6,6 +6,9 @@ import {
   participantKey,
   provisionalTeams,
   provisionalNote,
+  bubbleTeams,
+  fieldMovement,
+  hasMovement,
   weeksPlayed,
   standingsTable,
 } from './playoffStatus';
@@ -101,6 +104,68 @@ function PlayoffLadderResults({ entry }) {
                 teams={provisionalTeams(entry)}
                 pointsLabel="Season points so far. Seeded across every league; the seed breaks a tie on any week's score."
               />
+
+              {bubbleTeams(entry).length > 0 && (
+                <>
+                  <h3 className="plr-subheading">Closest to getting in</h3>
+                  <ul className="plr-bubble">
+                    {bubbleTeams(entry).map((team) => (
+                      <li key={participantKey(team)} className="plr-bubble-row">
+                        <span className="plr-week-name">{team.playername}</span>
+                        <span className="plr-week-league">
+                          {team.league_name} #{team.leagie_position}
+                        </span>
+                        <Points value={team.qualifying_points} />
+                        <span className="plr-bubble-gap">
+                          {Number(team.behind).toFixed(1)} behind
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="plr-note">
+                    The nearest miss in each league, and how far it is off that
+                    league's cut.
+                  </p>
+                </>
+              )}
+
+              {fieldMovement(entry) && (
+                <>
+                  <h3 className="plr-subheading">
+                    In and out since week {fieldMovement(entry).sinceWeek ?? '?'}
+                  </h3>
+                  {hasMovement(entry) ? (
+                    <ul className="plr-movement">
+                      {fieldMovement(entry).in.map((team) => (
+                        <li
+                          key={`in-${participantKey(team)}`}
+                          className="plr-movement-row plr-movement-in"
+                        >
+                          <span className="plr-movement-tag">in</span>
+                          <span className="plr-week-name">{team.playername}</span>
+                          <span className="plr-week-league">{team.league_name}</span>
+                          <Points value={team.qualifying_points} />
+                        </li>
+                      ))}
+                      {fieldMovement(entry).out.map((team) => (
+                        <li
+                          key={`out-${participantKey(team)}`}
+                          className="plr-movement-row plr-movement-out"
+                        >
+                          <span className="plr-movement-tag">out</span>
+                          <span className="plr-week-name">{team.playername}</span>
+                          <span className="plr-week-league">{team.league_name}</span>
+                          <Points value={team.qualifying_points} />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="plr-note">
+                      Nobody moved — the same teams are in line as last week.
+                    </p>
+                  )}
+                </>
+              )}
             </div>
           ) : (
             <p className="plr-note">

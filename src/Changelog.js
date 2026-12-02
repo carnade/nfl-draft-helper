@@ -48,6 +48,8 @@ export default function Changelog() {
         "It now shows the current selection: the teams that would get in if the playoff started today, with their seeds, their leagues and the season points behind them. Open the results page for a playoff that has not started and there it is.",
         "It is marked clearly as not final, and says which week it is for and which week the standings behind it are from \u2014 a selection for week 15 based on week 12 is a different thing from one based on week 14.",
         "It is worked out again every week until the playoff goes live, so you can watch the field firm up. The tournaments list shows which week each selection is from, so you know at a glance whether you are looking at something fresh.",
+        "Underneath, the nearest miss in each league and how far off the cut it is \u2014 one league currently has a team 1.6 points short, which a list of the teams that are in could never tell you.",
+        "And an in-and-out list: who joined the selection and who dropped out of it since last week, so the movement is visible rather than you having to remember what it said before. Teams of the same owner move independently, as they qualify independently.",
         "Nothing about how the field is actually decided has changed. The teams that qualify are still whoever is leading when the start week arrives, and the selection shown beforehand is a forecast rather than a promise.",
       ],
     },

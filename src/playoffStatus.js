@@ -108,6 +108,38 @@ export function provisionalNote(entry) {
   return `Current selection for week ${forWeek}, as things stand after week ${asOf}`;
 }
 
+/**
+ * The nearest miss in each league, closest first.
+ *
+ * Answers the question a list of qualifiers cannot: who is next, and by how
+ * much. Without it the team a point outside reads the same as the team two
+ * hundred points outside — which is to say neither appears.
+ */
+export function bubbleTeams(entry) {
+  const bubble = ((entry && entry.provisional) || {}).bubble;
+  return Array.isArray(bubble) ? bubble : [];
+}
+
+/**
+ * What changed since the last reckoning, as {sinceWeek, in, out}, or null.
+ *
+ * Null on the first reckoning — against no previous field every team is "in",
+ * which would read as though the whole field had just arrived.
+ */
+export function fieldMovement(entry) {
+  const changes = ((entry && entry.provisional) || {}).changes;
+  if (!changes) return null;
+  const came = Array.isArray(changes.in) ? changes.in : [];
+  const went = Array.isArray(changes.out) ? changes.out : [];
+  return { sinceWeek: changes.since_week ?? null, in: came, out: went };
+}
+
+/** Whether anything actually moved, as opposed to having been compared. */
+export function hasMovement(entry) {
+  const movement = fieldMovement(entry);
+  return !!movement && (movement.in.length > 0 || movement.out.length > 0);
+}
+
 /** Playoff weeks newest first, as the results page lists them. */
 export function weeksPlayed(entry) {
   const results = (entry && entry.results) || {};

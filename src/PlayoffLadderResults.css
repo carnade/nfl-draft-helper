@@ -331,3 +331,86 @@
   border-top: 1px solid hsl(var(--border) / 0.4);
   max-width: 64ch;
 }
+
+/* ── Closest to getting in, and what moved ──────────────────────────────────
+ *
+ * Both only ever appear on a playoff that has not started: once it is running
+ * the field is fixed and neither question applies.
+ */
+
+.plr-subheading {
+  margin: 0.9rem 0 0.35rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: hsl(var(--foreground) / 0.5);
+}
+
+.plr-bubble,
+.plr-movement {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plr-bubble-row,
+.plr-movement-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid hsl(var(--border) / 0.4);
+}
+
+.plr-bubble-row:last-child,
+.plr-movement-row:last-child {
+  border-bottom: 0;
+}
+
+/* How far off the cut. The closest miss is the interesting one, so the number
+   carries the emphasis rather than the name. */
+.plr-bubble-gap {
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: hsl(38 92% 38%);
+  white-space: nowrap;
+}
+
+@media (prefers-color-scheme: dark) {
+  .plr-bubble-gap {
+    color: hsl(42 95% 66%);
+  }
+}
+
+.plr-movement-tag {
+  min-width: 2.1rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.625rem;
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.plr-movement-in .plr-movement-tag {
+  background: hsl(142 69% 42% / 0.18);
+  color: hsl(142 69% 30%);
+}
+
+.plr-movement-out .plr-movement-tag {
+  background: hsl(0 70% 50% / 0.14);
+  color: hsl(0 70% 40%);
+}
+
+@media (prefers-color-scheme: dark) {
+  .plr-movement-in .plr-movement-tag {
+    color: hsl(142 60% 65%);
+  }
+
+  .plr-movement-out .plr-movement-tag {
+    color: hsl(0 80% 72%);
+  }
+}
