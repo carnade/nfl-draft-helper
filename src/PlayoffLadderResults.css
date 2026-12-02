@@ -311,3 +311,23 @@
     color: hsl(42 95% 68%);
   }
 }
+
+/* The provisional field, for a playoff that has not started. Marked clearly as
+   not final — it is the one thing on this page that can still change. */
+.plr-provisional-warn {
+  margin: 0 0 0.25rem;
+  padding: 0.45rem 0.7rem;
+  border-left: 2px solid hsl(38 92% 50%);
+  background: hsl(38 92% 50% / 0.07);
+  font-size: 0.8125rem;
+  color: hsl(var(--foreground) / 0.75);
+  max-width: 64ch;
+}
+
+.plr-week-foot {
+  padding-top: 0.4rem;
+  font-size: 0.6875rem;
+  color: hsl(var(--foreground) / 0.55);
+  border-top: 1px solid hsl(var(--border) / 0.4);
+  max-width: 64ch;
+}

@@ -1,5 +1,7 @@
 import {
   participantKey,
+  provisionalTeams,
+  provisionalNote,
   playoffStateLabel,
   playoffFieldLabel,
   playoffLadderLabel,
@@ -324,5 +326,73 @@ describe("standingsTable", () => {
     expect(rows[1].league).toBe("L2");
     expect(rows[1].total).toBe(60);
     expect(rows[1].out).toBe(15);
+  });
+});
+
+// ── The provisional field ──────────────────────────────────────────────────
+//
+// A playoff set up in week 12 for week 15 correctly has nobody in it, which is
+// unhelpful for three weeks. The backend works out who is in line and refreshes
+// it weekly, stored apart from the real field so the two cannot be confused.
+
+const WAITING = {
+  ...SCHEDULED,
+  start_week: 15,
+  provisional: {
+    as_of_week: 12,
+    computed_at: "2026-12-02T07:00:11+00:00",
+    teams: [
+      { ...participant("a1", "anna", 1), league: "L1", league_name: "Alpha",
+        qualifying_points: 1500 },
+      { ...participant("b1", "frida", 2), league: "L2", league_name: "Beta",
+        qualifying_points: 1450 },
+    ],
+  },
+};
+
+describe("provisionalTeams", () => {
+  it("returns the stored selection", () => {
+    expect(provisionalTeams(WAITING).map((t) => t.playername)).toEqual([
+      "anna",
+      "frida",
+    ]);
+  });
+
+  it("is empty when there is none", () => {
+    expect(provisionalTeams(SCHEDULED)).toEqual([]);
+    expect(provisionalTeams({ provisional: {} })).toEqual([]);
+    expect(provisionalTeams(null)).toEqual([]);
+  });
+
+  it("is empty rather than throwing on a malformed value", () => {
+    expect(provisionalTeams({ provisional: { teams: "nope" } })).toEqual([]);
+  });
+});
+
+describe("provisionalNote", () => {
+  it("names the week it is for and the week it is from", () => {
+    // Both matter: a selection for week 15 based on week 12 is a very
+    // different claim from one based on week 14.
+    expect(provisionalNote(WAITING)).toBe(
+      "Current selection for week 15, as things stand after week 12"
+    );
+  });
+
+  it("still says what it is for when the as-of week is unknown", () => {
+    const noWeek = {
+      ...WAITING,
+      provisional: { ...WAITING.provisional, as_of_week: null },
+    };
+    expect(provisionalNote(noWeek)).toBe("Current selection for week 15");
+  });
+
+  it("is empty when there is nothing to caption", () => {
+    expect(provisionalNote(SCHEDULED)).toBe("");
+    expect(provisionalNote(null)).toBe("");
+  });
+
+  it("never claims a selection for a playoff already running", () => {
+    // The backend clears it on resolving, so this is belt and braces.
+    expect(provisionalNote({ ...RUNNING, provisional: undefined })).toBe("");
   });
 });

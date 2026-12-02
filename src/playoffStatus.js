@@ -80,6 +80,34 @@ export function participantKey(row) {
   return row.key || `${row.league}:${row.playerid}`;
 }
 
+/**
+ * The provisional field: who would qualify if the playoff started now.
+ *
+ * A playoff set up in week 12 for week 15 correctly has nobody in it, which is
+ * unhelpful for three weeks. The backend works out who is in line and refreshes
+ * it on every weekly pass, stored apart from the real field under `provisional`
+ * so the two can never be confused.
+ */
+export function provisionalTeams(entry) {
+  const teams = ((entry && entry.provisional) || {}).teams;
+  return Array.isArray(teams) ? teams : [];
+}
+
+/**
+ * The caption for a provisional field, naming both weeks that matter.
+ *
+ * Which week it is *for* and which week it is *as of* are different questions
+ * and both need answering — a selection for week 15 based on week 12 is a very
+ * different claim from one based on week 14.
+ */
+export function provisionalNote(entry) {
+  if (!entry || provisionalTeams(entry).length === 0) return "";
+  const asOf = ((entry.provisional || {}).as_of_week) ?? null;
+  const forWeek = entry.start_week;
+  if (asOf == null) return `Current selection for week ${forWeek}`;
+  return `Current selection for week ${forWeek}, as things stand after week ${asOf}`;
+}
+
 /** Playoff weeks newest first, as the results page lists them. */
 export function weeksPlayed(entry) {
   const results = (entry && entry.results) || {};

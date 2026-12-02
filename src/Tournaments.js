@@ -231,6 +231,16 @@ function Tournaments() {
                       {isPlayoff
                         ? playoffFieldLabel(tournament)
                         : tournament.participants || 0}
+                      {isPlayoff && tournament.status === 'scheduled' &&
+                        tournament.provisional_count > 0 && (
+                          <span
+                            className="tournaments-sub"
+                            title="Who would get in on the latest standings. Open Results to see them."
+                          >
+                            selection as of week{' '}
+                            {tournament.provisional_as_of_week ?? '?'}
+                          </span>
+                        )}
                     </td>
                     <td className="tournaments-actions">
                       <button

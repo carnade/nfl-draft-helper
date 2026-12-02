@@ -41,6 +41,17 @@ export default function Changelog() {
   // Example entries — add new entries as needed
   const entries = [
     {
+      date: "2026-12-02",
+      title: "A playoff now shows who is in line before it starts",
+      items: [
+        "Set a playoff up weeks in advance and it used to tell you nothing about itself until the week it began \u2014 correct, since the field is not decided until then, but not much use in the meantime.",
+        "It now shows the current selection: the teams that would get in if the playoff started today, with their seeds, their leagues and the season points behind them. Open the results page for a playoff that has not started and there it is.",
+        "It is marked clearly as not final, and says which week it is for and which week the standings behind it are from \u2014 a selection for week 15 based on week 12 is a different thing from one based on week 14.",
+        "It is worked out again every week until the playoff goes live, so you can watch the field firm up. The tournaments list shows which week each selection is from, so you know at a glance whether you are looking at something fresh.",
+        "Nothing about how the field is actually decided has changed. The teams that qualify are still whoever is leading when the start week arrives, and the selection shown beforehand is a forecast rather than a promise.",
+      ],
+    },
+    {
       date: "2026-11-29",
       title: "A playoff that runs across several leagues",
       items: [
