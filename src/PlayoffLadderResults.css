@@ -432,3 +432,37 @@
   white-space: nowrap;
   cursor: help;
 }
+
+/* ── The week as it stands ──────────────────────────────────────────────────
+ *
+ * Live from Sleeper, and nothing in it is settled — the cut waits for
+ * Wednesday. The line at the current cut is dashed for that reason.
+ */
+.plr-live-note {
+  margin: 0 0 0.4rem;
+  padding: 0.45rem 0.7rem;
+  border-left: 2px solid hsl(var(--primary, 220 90% 56%));
+  background: hsl(var(--primary, 220 90% 56%) / 0.06);
+  font-size: 0.8125rem;
+  color: hsl(var(--foreground) / 0.75);
+  max-width: 66ch;
+}
+
+/* Best ball, so this is the whole roster rather than a starting lineup. */
+.plr-live-progress {
+  font-size: 0.6875rem;
+  color: hsl(var(--foreground) / 0.55);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.plr-prelim-out {
+  opacity: 0.75;
+}
+
+.plr-week-row[data-cut="last"] {
+  border-bottom: 2px dashed hsl(38 92% 50% / 0.8);
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.1rem;
+}

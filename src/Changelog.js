@@ -41,6 +41,17 @@ export default function Changelog() {
   // Example entries — add new entries as needed
   const entries = [
     {
+      date: "2026-12-03",
+      title: "Live scores on a playoff, while the games are on",
+      items: [
+        "A playoff showed nothing for the week being played until it had been scored on Wednesday. It now reads the scores straight from Sleeper every time you open it, the same way a one-week tournament always has, so you can follow the week as it happens.",
+        "The teams are ranked as they stand, with a dashed line where the cut currently falls and \"would go through\" or \"would go out\" either side of it. Refresh re-reads it.",
+        "Each team also shows how many of its players have finished playing \u2014 the whole roster, since these are best-ball leagues and every player scores. A player on a bye counts as done, because nothing more is coming from them.",
+        "None of it is settled. The cut is still made on Wednesday morning, because the NFL keeps correcting stats into midweek and the line between going through and going out is often only a point or two. What you see during the games is the state of play, not the result.",
+        "Before the week\u2019s first kickoff there is nothing to show, so nothing is shown rather than a table of zeroes.",
+      ],
+    },
+    {
       date: "2026-12-02",
       title: "A playoff now shows who is in line before it starts",
       items: [

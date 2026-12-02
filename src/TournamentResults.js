@@ -26,6 +26,10 @@ function TournamentResults() {
   const [playerPositions, setPlayerPositions] = useState({}); // player_id -> position
   const [playerMetadata, setPlayerMetadata] = useState({}); // player_id -> { name, position }
   const [expandedRows, setExpandedRows] = useState(new Set()); // Track expanded rows
+  // Bumped on refresh so a playoff re-reads its live week as well as its
+  // stored entry — the entry object alone changing is not enough, since the
+  // live fetch keys on the week and status rather than on identity.
+  const [playoffReload, setPlayoffReload] = useState(0);
 
   // Get week from query param or tournament data
   const getEffectiveWeek = useCallback((tournamentWeek) => {
@@ -863,6 +867,7 @@ function TournamentResults() {
         const response = await fetch(`${BASE_URL}/tournament/${tournamentId}`);
         if (!response.ok) throw new Error('Failed to fetch tournament data');
         setTournamentData(await response.json());
+        setPlayoffReload((n) => n + 1);
       } catch (e) {
         console.error('Error refreshing playoff:', e);
         setError('Failed to refresh the playoff');
@@ -951,7 +956,11 @@ function TournamentResults() {
 
       <div className="tournament-results-content">
         {tournamentData.type === 'playoff' ? (
-          <PlayoffLadderResults entry={tournamentData} />
+          <PlayoffLadderResults
+            entry={tournamentData}
+            baseUrl={BASE_URL}
+            reloadKey={playoffReload}
+          />
         ) : tournamentData.type === 'h2h' ? (
           <div className="tournament-matchups">
             {tournamentData.games.map((game, index) => {
