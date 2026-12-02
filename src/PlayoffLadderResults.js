@@ -4,6 +4,11 @@ import {
   playoffFieldLabel,
   playoffLadderLabel,
   participantKey,
+  provisionalTeams,
+  provisionalNote,
+  bubbleTeams,
+  fieldMovement,
+  hasMovement,
   weeksPlayed,
   standingsTable,
 } from './playoffStatus';
@@ -22,6 +27,24 @@ function Points({ value }) {
     <span className="plr-points">
       {Number.isFinite(points) ? points.toFixed(1) : '—'}
     </span>
+  );
+}
+
+function FieldList({ teams, pointsLabel }) {
+  return (
+    <ol className="plr-week-list">
+      {teams.map((team) => (
+        <li key={participantKey(team)} className="plr-week-row">
+          <span className="plr-week-rank">{team.seed}</span>
+          <span className="plr-week-name">{team.playername}</span>
+          <span className="plr-week-league">
+            {team.league_name} #{team.leagie_position}
+          </span>
+          <Points value={team.qualifying_points} />
+        </li>
+      ))}
+      {pointsLabel && <li className="plr-week-foot">{pointsLabel}</li>}
+    </ol>
   );
 }
 
@@ -62,11 +85,111 @@ function PlayoffLadderResults({ entry }) {
       )}
 
       {entry.status === 'scheduled' && (
-        <p className="plr-empty">
-          Nobody is in it yet. The field is settled from the league standings
-          when week {entry.start_week} comes around, so the teams that qualify
-          are whoever is leading then — not whoever is leading now.
-        </p>
+        <>
+          <p className="plr-empty">
+            Nobody is in it yet. The field is settled from the league standings
+            when week {entry.start_week} comes around, so the teams that qualify
+            are whoever is leading then — not whoever is leading now.
+          </p>
+
+          {provisionalTeams(entry).length > 0 ? (
+            <div className="plr-section">
+              <h2 className="plr-heading">{provisionalNote(entry)}</h2>
+              <p className="plr-provisional-warn">
+                Not final. This is who would get in on today's standings, and it
+                is worked out again every week until week {entry.start_week}
+                {' '}arrives.
+              </p>
+              <FieldList
+                teams={provisionalTeams(entry)}
+                pointsLabel="Season points so far. Seeded across every league; the seed breaks a tie on any week's score."
+              />
+
+              {bubbleTeams(entry).length > 0 && (
+                <>
+                  <h3 className="plr-subheading">Still chasing</h3>
+                  <ul className="plr-bubble">
+                    {bubbleTeams(entry).map((team) => (
+                      <li
+                        key={participantKey(team)}
+                        className={
+                          team.nearest
+                            ? 'plr-bubble-row plr-bubble-next'
+                            : 'plr-bubble-row'
+                        }
+                      >
+                        <span className="plr-week-name">{team.playername}</span>
+                        <span className="plr-week-league">
+                          {team.league_name} #{team.leagie_position}
+                        </span>
+                        {team.nearest && (
+                          <span
+                            className="plr-bubble-tag"
+                            title="The first team outside the cut in its league"
+                          >
+                            next in line
+                          </span>
+                        )}
+                        <Points value={team.qualifying_points} />
+                        <span className="plr-bubble-gap">
+                          {Number(team.behind).toFixed(1)} behind
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="plr-note">
+                    How far each is off its own league's cut. Every league's next
+                    in line is here however far back it is, along with anyone
+                    else within about one week's scoring of getting in.
+                  </p>
+                </>
+              )}
+
+              {fieldMovement(entry) && (
+                <>
+                  <h3 className="plr-subheading">
+                    In and out since week {fieldMovement(entry).sinceWeek ?? '?'}
+                  </h3>
+                  {hasMovement(entry) ? (
+                    <ul className="plr-movement">
+                      {fieldMovement(entry).in.map((team) => (
+                        <li
+                          key={`in-${participantKey(team)}`}
+                          className="plr-movement-row plr-movement-in"
+                        >
+                          <span className="plr-movement-tag">in</span>
+                          <span className="plr-week-name">{team.playername}</span>
+                          <span className="plr-week-league">{team.league_name}</span>
+                          <Points value={team.qualifying_points} />
+                        </li>
+                      ))}
+                      {fieldMovement(entry).out.map((team) => (
+                        <li
+                          key={`out-${participantKey(team)}`}
+                          className="plr-movement-row plr-movement-out"
+                        >
+                          <span className="plr-movement-tag">out</span>
+                          <span className="plr-week-name">{team.playername}</span>
+                          <span className="plr-week-league">{team.league_name}</span>
+                          <Points value={team.qualifying_points} />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="plr-note">
+                      Nobody moved — the same teams are in line as last week.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          ) : (
+            <p className="plr-note">
+              No provisional selection yet — the league standings could not be
+              read. It is worked out again on the next weekly pass.
+            </p>
+          )}
+        </>
       )}
 
       {entry.status !== 'scheduled' && weeks.length === 0 && (
@@ -217,21 +340,9 @@ function PlayoffLadderResults({ entry }) {
       {weeks.length === 0 && rows.length > 0 && (
         <div className="plr-section">
           <h2 className="plr-heading">The field</h2>
-          <ol className="plr-week-list">
-            {rows
-              .slice()
-              .sort((a, b) => (a.seed || 0) - (b.seed || 0))
-              .map((row) => (
-                <li key={participantKey(row)} className="plr-week-row">
-                  <span className="plr-week-rank">{row.seed}</span>
-                  <span className="plr-week-name">{row.playername}</span>
-                  <span className="plr-week-league">
-                    {row.league_name} #{row.leagie_position}
-                  </span>
-                  <Points value={row.qualifying_points} />
-                </li>
-              ))}
-          </ol>
+          <FieldList
+            teams={rows.slice().sort((a, b) => (a.seed || 0) - (b.seed || 0))}
+          />
           <p className="plr-note">
             Seeded on season points across every league. The seed breaks a tie
             on any week's score.

@@ -80,6 +80,66 @@ export function participantKey(row) {
   return row.key || `${row.league}:${row.playerid}`;
 }
 
+/**
+ * The provisional field: who would qualify if the playoff started now.
+ *
+ * A playoff set up in week 12 for week 15 correctly has nobody in it, which is
+ * unhelpful for three weeks. The backend works out who is in line and refreshes
+ * it on every weekly pass, stored apart from the real field under `provisional`
+ * so the two can never be confused.
+ */
+export function provisionalTeams(entry) {
+  const teams = ((entry && entry.provisional) || {}).teams;
+  return Array.isArray(teams) ? teams : [];
+}
+
+/**
+ * The caption for a provisional field, naming both weeks that matter.
+ *
+ * Which week it is *for* and which week it is *as of* are different questions
+ * and both need answering — a selection for week 15 based on week 12 is a very
+ * different claim from one based on week 14.
+ */
+export function provisionalNote(entry) {
+  if (!entry || provisionalTeams(entry).length === 0) return "";
+  const asOf = ((entry.provisional || {}).as_of_week) ?? null;
+  const forWeek = entry.start_week;
+  if (asOf == null) return `Current selection for week ${forWeek}`;
+  return `Current selection for week ${forWeek}, as things stand after week ${asOf}`;
+}
+
+/**
+ * The nearest miss in each league, closest first.
+ *
+ * Answers the question a list of qualifiers cannot: who is next, and by how
+ * much. Without it the team a point outside reads the same as the team two
+ * hundred points outside — which is to say neither appears.
+ */
+export function bubbleTeams(entry) {
+  const bubble = ((entry && entry.provisional) || {}).bubble;
+  return Array.isArray(bubble) ? bubble : [];
+}
+
+/**
+ * What changed since the last reckoning, as {sinceWeek, in, out}, or null.
+ *
+ * Null on the first reckoning — against no previous field every team is "in",
+ * which would read as though the whole field had just arrived.
+ */
+export function fieldMovement(entry) {
+  const changes = ((entry && entry.provisional) || {}).changes;
+  if (!changes) return null;
+  const came = Array.isArray(changes.in) ? changes.in : [];
+  const went = Array.isArray(changes.out) ? changes.out : [];
+  return { sinceWeek: changes.since_week ?? null, in: came, out: went };
+}
+
+/** Whether anything actually moved, as opposed to having been compared. */
+export function hasMovement(entry) {
+  const movement = fieldMovement(entry);
+  return !!movement && (movement.in.length > 0 || movement.out.length > 0);
+}
+
 /** Playoff weeks newest first, as the results page lists them. */
 export function weeksPlayed(entry) {
   const results = (entry && entry.results) || {};

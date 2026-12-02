@@ -1,5 +1,10 @@
 import {
   participantKey,
+  provisionalTeams,
+  provisionalNote,
+  bubbleTeams,
+  fieldMovement,
+  hasMovement,
   playoffStateLabel,
   playoffFieldLabel,
   playoffLadderLabel,
@@ -324,5 +329,181 @@ describe("standingsTable", () => {
     expect(rows[1].league).toBe("L2");
     expect(rows[1].total).toBe(60);
     expect(rows[1].out).toBe(15);
+  });
+});
+
+// ── The provisional field ──────────────────────────────────────────────────
+//
+// A playoff set up in week 12 for week 15 correctly has nobody in it, which is
+// unhelpful for three weeks. The backend works out who is in line and refreshes
+// it weekly, stored apart from the real field so the two cannot be confused.
+
+const WAITING = {
+  ...SCHEDULED,
+  start_week: 15,
+  provisional: {
+    as_of_week: 12,
+    computed_at: "2026-12-02T07:00:11+00:00",
+    teams: [
+      { ...participant("a1", "anna", 1), league: "L1", league_name: "Alpha",
+        qualifying_points: 1500 },
+      { ...participant("b1", "frida", 2), league: "L2", league_name: "Beta",
+        qualifying_points: 1450 },
+    ],
+  },
+};
+
+describe("provisionalTeams", () => {
+  it("returns the stored selection", () => {
+    expect(provisionalTeams(WAITING).map((t) => t.playername)).toEqual([
+      "anna",
+      "frida",
+    ]);
+  });
+
+  it("is empty when there is none", () => {
+    expect(provisionalTeams(SCHEDULED)).toEqual([]);
+    expect(provisionalTeams({ provisional: {} })).toEqual([]);
+    expect(provisionalTeams(null)).toEqual([]);
+  });
+
+  it("is empty rather than throwing on a malformed value", () => {
+    expect(provisionalTeams({ provisional: { teams: "nope" } })).toEqual([]);
+  });
+});
+
+describe("provisionalNote", () => {
+  it("names the week it is for and the week it is from", () => {
+    // Both matter: a selection for week 15 based on week 12 is a very
+    // different claim from one based on week 14.
+    expect(provisionalNote(WAITING)).toBe(
+      "Current selection for week 15, as things stand after week 12"
+    );
+  });
+
+  it("still says what it is for when the as-of week is unknown", () => {
+    const noWeek = {
+      ...WAITING,
+      provisional: { ...WAITING.provisional, as_of_week: null },
+    };
+    expect(provisionalNote(noWeek)).toBe("Current selection for week 15");
+  });
+
+  it("is empty when there is nothing to caption", () => {
+    expect(provisionalNote(SCHEDULED)).toBe("");
+    expect(provisionalNote(null)).toBe("");
+  });
+
+  it("never claims a selection for a playoff already running", () => {
+    // The backend clears it on resolving, so this is belt and braces.
+    expect(provisionalNote({ ...RUNNING, provisional: undefined })).toBe("");
+  });
+});
+
+describe("bubbleTeams", () => {
+  const withBubble = {
+    ...WAITING,
+    provisional: {
+      ...WAITING.provisional,
+      bubble: [
+        { league: "L2", playerid: "b5", playername: "johan",
+          league_name: "Beta", leagie_position: "5",
+          qualifying_points: 1050, behind: 1.58, nearest: true },
+        { league: "L1", playerid: "a5", playername: "erik",
+          league_name: "Alpha", leagie_position: "5",
+          qualifying_points: 1100, behind: 40, nearest: true },
+        { league: "L1", playerid: "a6", playername: "frank",
+          league_name: "Alpha", leagie_position: "6",
+          qualifying_points: 1060, behind: 55, nearest: false },
+      ],
+    },
+  };
+
+  it("returns everyone still chasing, not just the nearest misses", () => {
+    expect(bubbleTeams(withBubble).map((t) => t.playername)).toEqual([
+      "johan",
+      "erik",
+      "frank",
+    ]);
+  });
+
+  it("keeps the order the backend chose, closest first", () => {
+    // Sorted there rather than here, so the page cannot disagree with the API.
+    expect(bubbleTeams(withBubble).map((t) => t.behind)).toEqual([1.58, 40, 55]);
+  });
+
+  it("marks which rows are their league's next in line", () => {
+    // Two leagues, three rows: Alpha contributes its next in line and one
+    // more behind them.
+    const rows = bubbleTeams(withBubble);
+    expect(rows.filter((t) => t.nearest).map((t) => t.playername)).toEqual([
+      "johan",
+      "erik",
+    ]);
+    expect(rows.filter((t) => !t.nearest).map((t) => t.playername)).toEqual([
+      "frank",
+    ]);
+  });
+
+  it("is empty when there is none", () => {
+    expect(bubbleTeams(WAITING)).toEqual([]);
+    expect(bubbleTeams(SCHEDULED)).toEqual([]);
+    expect(bubbleTeams(null)).toEqual([]);
+  });
+
+  it("is empty rather than throwing on a malformed value", () => {
+    expect(bubbleTeams({ provisional: { bubble: "nope" } })).toEqual([]);
+  });
+});
+
+describe("fieldMovement", () => {
+  const moved = {
+    ...WAITING,
+    provisional: {
+      ...WAITING.provisional,
+      changes: {
+        since_week: 12,
+        in: [{ league: "L1", playerid: "a5", playername: "erik",
+               league_name: "Alpha", qualifying_points: 1250 }],
+        out: [{ league: "L1", playerid: "a4", playername: "dina",
+                league_name: "Alpha", qualifying_points: 1200 }],
+      },
+    },
+  };
+
+  it("reports who came in and who fell out, and since when", () => {
+    const movement = fieldMovement(moved);
+    expect(movement.sinceWeek).toBe(12);
+    expect(movement.in.map((t) => t.playername)).toEqual(["erik"]);
+    expect(movement.out.map((t) => t.playername)).toEqual(["dina"]);
+  });
+
+  it("is null on a first reckoning, not an empty diff", () => {
+    // The backend sends null there, and the difference matters: null means
+    // there was nothing to compare, empty means nothing moved.
+    expect(fieldMovement(WAITING)).toBeNull();
+    expect(fieldMovement({ provisional: { changes: null } })).toBeNull();
+    expect(fieldMovement(null)).toBeNull();
+  });
+
+  it("distinguishes compared-and-unchanged from never-compared", () => {
+    const unchanged = {
+      ...WAITING,
+      provisional: {
+        ...WAITING.provisional,
+        changes: { since_week: 12, in: [], out: [] },
+      },
+    };
+    expect(fieldMovement(unchanged)).not.toBeNull();
+    expect(hasMovement(unchanged)).toBe(false);
+    expect(hasMovement(moved)).toBe(true);
+    expect(hasMovement(WAITING)).toBe(false);
+  });
+
+  it("copes with malformed lists", () => {
+    const broken = {
+      provisional: { changes: { since_week: 12, in: "nope", out: null } },
+    };
+    expect(fieldMovement(broken)).toEqual({ sinceWeek: 12, in: [], out: [] });
   });
 });
