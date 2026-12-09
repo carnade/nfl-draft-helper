@@ -146,8 +146,15 @@
   border-bottom: 0;
 }
 
-.plr-th-week,
-.plr-th-total,
+/* Right-aligned so a column of figures lines up under its own heading.
+ *
+ * The th selectors carry `.plr-table th` with them deliberately. `.plr-table th`
+ * above sets text-align: left, and a lone class (0-1-0) loses to a class plus
+ * an element (0-1-1) — so the headings stayed left while the cells went right,
+ * and W12 sat over the left edge of a column of numbers aligned to the right.
+ */
+.plr-table th.plr-th-week,
+.plr-table th.plr-th-total,
 .plr-td-week,
 .plr-td-total {
   text-align: right;
