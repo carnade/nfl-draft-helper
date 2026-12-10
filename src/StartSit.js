@@ -15,7 +15,7 @@ import { useSleeperAuth } from "./auth";
 import { projectedPoints, hasProjection, fetchWeekProjectionsUrl } from "./leagueScoring";
 import { evaluateLineup, countActionable, benchFrom } from "./startSitModel";
 import { fetchMatchups, startersFor } from "./sleeperLineup";
-import { lockedTeamsFor, byeTeamsFor, nflverseTeam } from "./nflSchedule";
+import { lockedTeamsFor, byeTeamsFor, opponentsFor, nflverseTeam } from "./nflSchedule";
 import PositionPill from "./PositionPill";
 import { positionKey } from "./positionColors";
 import { loadHiddenLeagues, visibleLeagues, useHiddenLeagues } from "./leagueVisibility";
@@ -130,12 +130,20 @@ function fmt(value, decimals = 1) {
   return Number(value).toFixed(decimals);
 }
 
-function TeamCell({ team, opponent }) {
+function TeamCell({ team, opponent, onBye }) {
   if (!team) return <span className="ss-muted">—</span>;
   return (
     <span className="ss-matchup">
       {team}
-      {opponent ? <span className="ss-vs"> vs {opponent}</span> : <span className="ss-vs ss-bye"> bye</span>}
+      {/* A bye is a fact about the schedule, not about whether we happen to
+          know the opponent. Read off a missing opponent, it put every player
+          the projection feed omits — a backup quarterback projected 0.0, say —
+          on a bye his team was not having. */}
+      {onBye ? (
+        <span className="ss-vs ss-bye"> bye</span>
+      ) : opponent ? (
+        <span className="ss-vs"> vs {opponent}</span>
+      ) : null}
     </span>
   );
 }
@@ -151,6 +159,10 @@ function DvpCell({ rank }) {
 }
 
 function StatusCell({ player }) {
+  // Bye first, whatever else is set. A player on bye listed Questionable is
+  // being described by the wrong fact: the designation is about a game his
+  // team is not playing this week.
+  if (player?.onBye) return <span className="ss-status ss-status-Bye">Bye</span>;
   const status = player?.status;
   if (!status) return <span className="ss-muted">—</span>;
   return <span className={`ss-status ss-status-${String(status).replace(/\s+/g, "")}`}>{status}</span>;
@@ -240,7 +252,7 @@ function PlayerRow({ row, canEdit, onSwap, busy, formWindow }) {
           </span>
         )}
       </td>
-      <td><TeamCell team={p?.team} opponent={p?.opponent} /></td>
+      <td><TeamCell team={p?.team} opponent={p?.opponent} onBye={p?.onBye} /></td>
       <td className="ss-num" title={p && !p.hasProjection ? "Sleeper has no projection for this player" : undefined}>
         {p?.hasProjection ? fmt(p.proj) : <span className="ss-muted">—</span>}
       </td>
@@ -293,7 +305,7 @@ function BenchRow({ player, formWindow }) {
         )}
       </td>
       <td className="ss-player">{player.name}</td>
-      <td><TeamCell team={player.team} opponent={player.opponent} /></td>
+      <td><TeamCell team={player.team} opponent={player.opponent} onBye={player.onBye} /></td>
       <td className="ss-num">{player.hasProjection ? fmt(player.proj) : <span className="ss-muted">—</span>}</td>
       <td className="ss-num">{fmt(player.fptsG)}</td>
       <td className="ss-num ss-num-form"><FormCell average={player.l5} games={player.l5Games} window={formWindow} /></td>
@@ -560,6 +572,10 @@ function StartSit({ userName }) {
       const dfsById = indexDfs(dfsRaw);
       const locked = lockedTeamsFor(schedule, currentWeek);
       const byeTeams = byeTeamsFor(schedule, currentWeek);
+      // The feeds carry an opponent only for players they list at all, so the
+      // schedule is the fallback — and the only source for a player nobody has
+      // projected.
+      const scheduleOpponents = opponentsFor(schedule, currentWeek);
       const teamByAbbr = {};
       for (const t of Array.isArray(teamStats) ? teamStats : []) {
         if (t?.team) teamByAbbr[t.team] = t;
@@ -609,7 +625,8 @@ function StartSit({ userName }) {
           const dfs = dfsById[id] || {};
           const position = proj.position || info.position || dfs.position || null;
           const team = proj.team || info.team || dfs.team || null;
-          const opponent = proj.opponent || dfs.opponent || null;
+          const opponent =
+            proj.opponent || dfs.opponent || (team ? scheduleOpponents[team] : null) || null;
           const status = info.injury_status || proj.injuryStatus || null;
           const posKey = String(position || "").toLowerCase();
           const oppStats = teamByAbbr[nflverseTeam(opponent)];

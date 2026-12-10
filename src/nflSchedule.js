@@ -37,6 +37,28 @@ export function lockedTeamsFor(schedule, week) {
  * opponent. Sleeper publishes no projections at all for a bye team, so
  * hasProjection is always false in exactly the case that clause existed for.
  */
+/**
+ * team -> who they play this week, from the schedule.
+ *
+ * The opponent used to come only from the projection and DFS feeds, so a
+ * player absent from both — a backup quarterback, say — had no opponent, and
+ * the page read that absence as a bye. The schedule knows regardless of
+ * whether anyone has published a projection.
+ */
+export function opponentsFor(schedule, week) {
+  const byTeam = {};
+  for (const game of Array.isArray(schedule) ? schedule : []) {
+    if (game?.week !== week) continue;
+    const { home, away } = game;
+    if (home && away) {
+      byTeam[home] = away;
+      byTeam[away] = home;
+    }
+  }
+  return byTeam;
+}
+
+
 export function byeTeamsFor(schedule, week) {
   const everyTeam = new Set();
   const playing = new Set();

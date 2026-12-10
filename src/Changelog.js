@@ -42,6 +42,15 @@ export default function Changelog() {
   const entries = [
     {
       date: "2026-12-10",
+      title: "Start/Sit no longer puts players on byes they are not having",
+      items: [
+        "A player with no projection was shown as being on a bye. That was wrong often enough to matter \u2014 a backup quarterback is simply projected 0.0, and nobody publishes a projection for him, which is not the same thing as his team not playing.",
+        "The opponent now comes from the schedule when the projection does not carry one, so a player nobody has projected still shows who his team plays. Kyler Murray now reads MIN vs NE with a projection of 0.0, where before he read as being on a bye.",
+        "A bye is taken from the schedule only. The players genuinely on one \u2014 all of Dallas this week \u2014 show a dash for the projection and Bye for the status.",
+        "Bye now outranks an injury designation. A player on bye listed Questionable was being described by the wrong fact: that designation is about a game his team is not playing.",
+      ],
+    },
+    {
       title: "Waiver claims now say what the other bids were",
       items: [
         "A waiver row showed what you bid and nothing about whether it was close. It now ends with an arrow and an amount: \u2191 ($55) on a claim you lost means it went for $55, and \u2193 ($35) on one you won means your nearest rival was $35 \u2014 which is roughly how much you overpaid by.",
