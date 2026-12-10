@@ -1043,3 +1043,39 @@ body.dark .league-action-icon:hover {
 }
 
 .waiver-archive-toggle:hover { opacity: 0.75; }
+
+/* What the rest of the table bid on the same player. A direction and an
+   amount, never a name — who outbid you matters less than by how much. */
+.waiver-rival {
+  margin-left: 0.4rem;
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: help;
+  opacity: 0.85;
+}
+
+/* It went for more than you offered. */
+.waiver-rival-up {
+  color: hsl(0 70% 45%);
+}
+
+/* You were above the nearest challenger — by this much. */
+.waiver-rival-down {
+  color: hsl(142 69% 34%);
+}
+
+/* Level, so waiver priority decided it rather than money. */
+.waiver-rival-level {
+  color: hsl(var(--foreground) / 0.55);
+}
+
+@media (prefers-color-scheme: dark) {
+  .waiver-rival-up {
+    color: hsl(0 80% 70%);
+  }
+
+  .waiver-rival-down {
+    color: hsl(142 60% 62%);
+  }
+}

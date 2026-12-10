@@ -41,6 +41,28 @@ export default function Changelog() {
   // Example entries — add new entries as needed
   const entries = [
     {
+      date: "2026-12-10",
+      title: "Start/Sit no longer puts players on byes they are not having",
+      items: [
+        "A player with no projection was shown as being on a bye. That was wrong often enough to matter \u2014 a backup quarterback is simply projected 0.0, and nobody publishes a projection for him, which is not the same thing as his team not playing.",
+        "The opponent now comes from the schedule when the projection does not carry one, so a player nobody has projected still shows who his team plays. Kyler Murray now reads MIN vs NE with a projection of 0.0, where before he read as being on a bye.",
+        "A bye is taken from the schedule only. The players genuinely on one \u2014 all of Dallas this week \u2014 show a dash for the projection and Bye for the status.",
+        "Bye now outranks an injury designation. A player on bye listed Questionable was being described by the wrong fact: that designation is about a game his team is not playing.",
+      ],
+    },
+    {
+      date: "2026-12-10",
+      title: "Waiver claims now say what the other bids were",
+      items: [
+        "A waiver row showed what you bid and nothing about whether it was close. It now ends with an arrow and an amount: \u2191 ($55) on a claim you lost means it went for $55, and \u2193 ($35) on one you won means your nearest rival was $35 \u2014 which is roughly how much you overpaid by.",
+        "No name is shown. Who outbid you is less interesting than by how much, and hovering the figure spells it out in words for anyone who would rather read it than decode an arrow.",
+        "An equal bid shows = instead of an arrow, because waiver priority settled it rather than money.",
+        "Nothing is shown where there is nothing to say: a claim nobody else wanted, one that failed for a full roster or an empty budget rather than being outbid, or one still waiting to process.",
+        "Leagues that run on waiver priority rather than a budget show nothing at all, since every bid in them is zero and \"it went for $0\" would be noise.",
+        "It costs no extra loading. The page was already fetching every transaction in the league before narrowing them to yours, so the other bids were in hand all along.",
+      ],
+    },
+    {
       date: "2026-12-03",
       title: "Live scores on a playoff, while the games are on",
       items: [

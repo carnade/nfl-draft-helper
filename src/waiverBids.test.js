@@ -1,0 +1,170 @@
+import {
+  claimsByAddedPlayer,
+  leagueBidsMoney,
+  bidOutcome,
+  describeBidOutcome,
+} from "./waiverBids";
+
+// The Leagues page showed your own bid and nothing about whether it was close.
+// These are the rules for the comparison: a direction and an amount, never a
+// name — who outbid you matters less than by how much.
+//
+// The shape is Sleeper's real one, taken from the Swedish Dynasty league's
+// week 13, where one player drew four claims at $55, $35, $21 and $12.
+
+function claim(id, bid, status, player = "13670", creator = "me") {
+  return {
+    transaction_id: id,
+    type: "waiver",
+    status,
+    creator,
+    adds: { [player]: 1 },
+    settings: { waiver_bid: bid },
+  };
+}
+
+describe("claimsByAddedPlayer", () => {
+  it("groups every claim for a player together", () => {
+    const txns = [claim("a", 55, "complete"), claim("b", 35, "failed"),
+                  claim("c", 10, "failed", "999")];
+    const byPlayer = claimsByAddedPlayer(txns);
+    expect(byPlayer["13670"].map((t) => t.transaction_id)).toEqual(["a", "b"]);
+    expect(byPlayer["999"]).toHaveLength(1);
+  });
+
+  it("ignores anything that is not a waiver", () => {
+    const free = { ...claim("x", null, "complete"), type: "free_agent" };
+    expect(claimsByAddedPlayer([free])).toEqual({});
+  });
+
+  it("indexes a claim under every player it adds", () => {
+    const two = { ...claim("a", 20, "complete"), adds: { "1": 1, "2": 1 } };
+    const byPlayer = claimsByAddedPlayer([two]);
+    expect(Object.keys(byPlayer).sort()).toEqual(["1", "2"]);
+  });
+
+  it("is empty for nothing", () => {
+    expect(claimsByAddedPlayer(null)).toEqual({});
+  });
+});
+
+describe("leagueBidsMoney", () => {
+  it("is true when anyone bid anything", () => {
+    expect(leagueBidsMoney([claim("a", 0, "failed"), claim("b", 41, "complete")]))
+      .toBe(true);
+  });
+
+  it("is false in a priority league where every bid is zero", () => {
+    // Fantasy Fools reports every bid as 0. "It went for $0" would be noise
+    // dressed up as information.
+    expect(leagueBidsMoney([claim("a", 0, "complete"), claim("b", 0, "failed")]))
+      .toBe(false);
+  });
+
+  it("is false for nothing at all", () => {
+    expect(leagueBidsMoney([])).toBe(false);
+    expect(leagueBidsMoney(null)).toBe(false);
+  });
+});
+
+describe("bidOutcome", () => {
+  const winner = claim("w", 55, "complete", "13670", "broderh");
+  const second = claim("s", 35, "failed", "13670", "timbervalley");
+  const mineLost = claim("m", 21, "failed", "13670", "me");
+  const field = [winner, second, mineLost, claim("l", 12, "failed", "13670", "nicklase")];
+
+  it("points up from a loss, at the winning bid", () => {
+    // The real case: your $21 lost to $55.
+    expect(bidOutcome(mineLost, field)).toEqual({ direction: "up", amount: 55 });
+  });
+
+  it("points down from a win, at the best rival bid", () => {
+    // How much you overpaid by, which is the interesting half of winning.
+    const mineWon = claim("m", 88, "complete", "13670", "me");
+    expect(bidOutcome(mineWon, [mineWon, second, winner]))
+      .toEqual({ direction: "down", amount: 55 });
+  });
+
+  it("counts a rival's failed bid as the one to beat", () => {
+    // A losing bid is exactly what says how close the auction was.
+    const mineWon = claim("m", 40, "complete");
+    expect(bidOutcome(mineWon, [mineWon, claim("r", 39, "failed")]))
+      .toEqual({ direction: "down", amount: 39 });
+  });
+
+  it("calls a tie level rather than a direction", () => {
+    // Equal bids are settled on waiver priority, so no arrow would be honest.
+    const mineWon = claim("m", 30, "complete");
+    expect(bidOutcome(mineWon, [mineWon, claim("r", 30, "failed")]))
+      .toEqual({ direction: "level", amount: 30 });
+
+    const lostOnTie = claim("m", 30, "failed");
+    expect(bidOutcome(lostOnTie, [lostOnTie, claim("r", 30, "complete")]))
+      .toEqual({ direction: "level", amount: 30 });
+  });
+
+  it("says nothing about an uncontested win", () => {
+    const only = claim("m", 5, "complete");
+    expect(bidOutcome(only, [only])).toBeNull();
+  });
+
+  it("says nothing when a loss had no winner", () => {
+    // A claim can fail for reasons that are not a bid — a full roster, no
+    // budget left — and then no completed claim exists to compare with.
+    expect(bidOutcome(mineLost, [mineLost, claim("r", 50, "failed")])).toBeNull();
+  });
+
+  it("says nothing about a claim still waiting", () => {
+    const pending = claim("m", 21, "pending");
+    expect(bidOutcome(pending, [pending, winner])).toBeNull();
+    const proposed = claim("m", 21, "proposed");
+    expect(bidOutcome(proposed, [proposed, winner])).toBeNull();
+  });
+
+  it("says nothing when there is no bid to compare", () => {
+    const noBid = { ...claim("m", null, "failed"), settings: {} };
+    expect(bidOutcome(noBid, [noBid, winner])).toBeNull();
+  });
+
+  it("does not treat a second claim of my own as a rival to itself", () => {
+    const first = claim("m1", 21, "failed", "13670", "me");
+    const alsoMine = claim("m2", 19, "failed", "13670", "me");
+    // Mine is excluded by transaction id rather than by creator, so two of my
+    // own claims on one player still compare against each other honestly —
+    // but neither compares against itself.
+    expect(bidOutcome(first, [first])).toBeNull();
+    expect(bidOutcome(first, [first, alsoMine, winner]))
+      .toEqual({ direction: "up", amount: 55 });
+  });
+
+  it("copes with a rival carrying no bid at all", () => {
+    const mineWon = claim("m", 10, "complete");
+    const odd = { ...claim("r", null, "failed"), settings: {} };
+    expect(bidOutcome(mineWon, [mineWon, odd])).toBeNull();
+  });
+});
+
+describe("describeBidOutcome", () => {
+  it("gives an up arrow and says what it means", () => {
+    const d = describeBidOutcome({ direction: "up", amount: 55 }, 21);
+    expect(d.arrow).toBe("↑");
+    expect(d.amount).toBe(55);
+    expect(d.title).toBe("Won for $55, above your $21");
+  });
+
+  it("gives a down arrow for a win", () => {
+    const d = describeBidOutcome({ direction: "down", amount: 35 }, 55);
+    expect(d.arrow).toBe("↓");
+    expect(d.title).toBe("Next best bid was $35, below your $55");
+  });
+
+  it("explains a tie as priority rather than money", () => {
+    const d = describeBidOutcome({ direction: "level", amount: 30 }, 30);
+    expect(d.arrow).toBe("=");
+    expect(d.title).toMatch(/waiver priority, not money/);
+  });
+
+  it("is null for nothing to describe", () => {
+    expect(describeBidOutcome(null, 21)).toBeNull();
+  });
+});
