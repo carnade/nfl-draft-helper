@@ -21,6 +21,36 @@ export function claimsByAddedPlayer(transactions) {
   return byPlayer;
 }
 
+/**
+ * Which `leg`s to ask Sleeper's REST transaction list for, given my own claims.
+ *
+ * Sleeper files a claim under the leg it was *entered* in, and REST serves one
+ * leg per request. The page picks the claims to show by date rather than by leg
+ * (the flip is not synchronised across leagues), so early in the week the rows
+ * on screen sit under the *previous* leg — and asking only for the state week
+ * came back with nothing at all, for every league. An empty answer makes every
+ * claim look uncontested, which is how the comparison stayed invisible even
+ * after the cache was cleared.
+ *
+ * So: ask for the legs my claims actually carry. With nothing to read them from
+ * — no token, or no claims — cover the current leg and the one before it, which
+ * is the span a Tuesday-to-Monday waiver period can straddle.
+ */
+export function waiverLegsToFetch(myClaims, currentWeek) {
+  const legs = new Set(
+    (myClaims || [])
+      .map((txn) => txn?.leg)
+      .filter((leg) => Number.isInteger(leg) && leg > 0)
+  );
+  if (legs.size === 0) {
+    // Preseason reports week 0, while the claims are stored under leg 1.
+    const week = Number.isInteger(currentWeek) && currentWeek > 0 ? currentWeek : 1;
+    legs.add(week);
+    if (week > 1) legs.add(week - 1);
+  }
+  return [...legs];
+}
+
 const bidOf = (txn) => {
   const bid = txn?.settings?.waiver_bid;
   return typeof bid === "number" ? bid : null;
@@ -65,7 +95,11 @@ export function bidOutcome(mine, claimsForPlayer) {
     (txn) =>
       txn &&
       txn.transaction_id !== mine.transaction_id &&
-      !(mine.creator && txn.creator && txn.creator === mine.creator)
+      !(mine.creator && txn.creator && txn.creator === mine.creator) &&
+      // Two legs' claims on the same player never competed. Both legs get
+      // fetched when a waiver period straddles them, so without this a bid
+      // from last week could be reported as this week's nearest challenger.
+      !(mine.leg && txn.leg && txn.leg !== mine.leg)
   );
   if (others.length === 0) return null;
 

@@ -41,6 +41,7 @@ import {
   leagueBidsMoney,
   bidOutcome,
   describeBidOutcome,
+  waiverLegsToFetch,
 } from "./waiverBids";
 
 // The two Sleeper calls in this file have to agree about the season.
@@ -1227,14 +1228,17 @@ function LeagueList() {
     if (waiverLoadingRef.current) return;
     waiverLoadingRef.current = true;
 
-    // Check 30-min cache
-    const cacheKey = `waiver_cache_${userName}`;
+    // Check 30-min cache.
+    //
+    // The key carries a version because the stored shape has now changed twice
+    // under a live cache, and both times it read as valid: an entry with no
+    // `rivals` at all looked like "nobody else bid", and then an entry whose
+    // `rivals` were collected from the wrong leg looked the same. Half an hour
+    // of a deploy looking like it had not happened is worse than half an hour
+    // of nobody's cache hitting, so a shape change now takes a new key.
+    const cacheKey = `waiver_cache_v2_${userName}`;
     try {
       const cached = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
-      // `cached.rivals` is absent from anything written before the rival bids
-      // existed. Treating that as an empty comparison silently disabled the
-      // feature for half an hour after the deploy; treating it as a stale
-      // cache refetches instead.
       if (cached && Date.now() - cached.ts < 30 * 60 * 1000 && cached.rivals) {
         setWaiverData(cached.waiverData);
         setWaiverPlayerNames(cached.playerNames);
@@ -1257,8 +1261,6 @@ function LeagueList() {
     } catch {}
 
     try {
-      // Preseason: state reports week 0 but Sleeper stores transactions under week 1
-      const weeks = currentWeek === 0 ? [1] : [currentWeek];
       const allPlayerIds = new Set();
       const newWaiverData = {};
       const newWaiverRivals = {};
@@ -1266,24 +1268,6 @@ function LeagueList() {
 
       await Promise.all(
         leagues.map(async (league) => {
-          const txnArrays = await Promise.all(
-            weeks.map(w =>
-              fetch(`https://api.sleeper.app/v1/league/${league.league_id}/transactions/${w}`)
-                .then(r => r.json())
-                .catch(() => [])
-            )
-          );
-          const merged = txnArrays.flat();
-          const seen = new Set();
-          const deduped = merged.filter(t => {
-            if (seen.has(t.transaction_id)) return false;
-            seen.add(t.transaction_id);
-            return true;
-          });
-          const mine = deduped.filter(
-            t => (t.type === "waiver" || t.type === "free_agent") && t.creator === userId
-          );
-
           // If token is available, fetch all transactions via authenticated GraphQL
           // This returns pending + complete + failed in one call with player_map included
           let graphqlTxns = [];
@@ -1320,12 +1304,34 @@ function LeagueList() {
             }
           }
 
+          // REST gives the whole league — every manager's claim, winners and
+          // losers alike — but one leg per request, so which leg to ask for is
+          // the question. The GraphQL call above has just answered it: whatever
+          // legs my own claims carry are the legs their rivals sit in.
+          const legs = waiverLegsToFetch(graphqlSucceeded ? graphqlTxns : null, currentWeek);
+          const txnArrays = await Promise.all(
+            legs.map(w =>
+              fetch(`https://api.sleeper.app/v1/league/${league.league_id}/transactions/${w}`)
+                .then(r => r.json())
+                .catch(() => [])
+            )
+          );
+          const merged = txnArrays.flat();
+          const seen = new Set();
+          const deduped = merged.filter(t => {
+            if (seen.has(t.transaction_id)) return false;
+            seen.add(t.transaction_id);
+            return true;
+          });
+          const mine = deduped.filter(
+            t => (t.type === "waiver" || t.type === "free_agent") && t.creator === userId
+          );
+
           // Use GraphQL results if request succeeded, else fall back to REST
           const all = graphqlSucceeded ? graphqlTxns : mine;
           newWaiverData[league.league_id] = all;
-          // Every claim in the league for the same week, which the REST fetch
-          // above already has in hand — the narrowing to `mine` happens after
-          // it. So the rival bids cost no extra request, on either path.
+          // The rival bids come out of the same fetch that the narrowing to
+          // `mine` happens after, so they cost no extra request on either path.
           newWaiverRivals[league.league_id] = claimsByAddedPlayer(deduped);
           newWaiverBidsMoney[league.league_id] = leagueBidsMoney(deduped);
           // For non-GraphQL transactions still collect player IDs for REST name resolution

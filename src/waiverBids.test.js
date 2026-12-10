@@ -3,6 +3,7 @@ import {
   leagueBidsMoney,
   bidOutcome,
   describeBidOutcome,
+  waiverLegsToFetch,
 } from "./waiverBids";
 
 // The Leagues page showed your own bid and nothing about whether it was close.
@@ -204,5 +205,92 @@ describe("claims that were not decided on money", () => {
                     claim("b", 0, "failed", "11648", "y")];
     expect(bidOutcome(mineWon, [mineWon, ...rivals]))
       .toEqual({ direction: "down", amount: 0 });
+  });
+});
+
+describe("waiverLegsToFetch", () => {
+  const atLeg = (leg) => ({ ...claim("x", 5, "failed"), leg });
+
+  it("asks for the legs my own claims are filed under", () => {
+    // The bug, exactly. On Thursday of week 14 every claim on screen was
+    // entered on the Tuesday and Sleeper had filed it under leg 13, so asking
+    // for leg 14 returned an empty list for all 41 leagues — and an empty
+    // league looks uncontested rather than unfetched.
+    expect(waiverLegsToFetch([atLeg(13)], 14)).toEqual([13]);
+  });
+
+  it("covers both when a waiver period straddles two legs", () => {
+    // A pending claim entered after the week turned over, beside the processed
+    // ones from before it.
+    expect(waiverLegsToFetch([atLeg(13), atLeg(14), atLeg(13)], 14).sort())
+      .toEqual([13, 14]);
+  });
+
+  it("falls back to this leg and the one before it", () => {
+    // No token, so there are no claims of mine to read a leg from.
+    expect(waiverLegsToFetch(null, 14).sort()).toEqual([13, 14]);
+    expect(waiverLegsToFetch([], 14).sort()).toEqual([13, 14]);
+  });
+
+  it("does not ask for leg 0", () => {
+    expect(waiverLegsToFetch(null, 1)).toEqual([1]);
+    // Preseason reports week 0 while the claims sit at leg 1.
+    expect(waiverLegsToFetch(null, 0)).toEqual([1]);
+    expect(waiverLegsToFetch(null, null)).toEqual([1]);
+  });
+
+  it("ignores a leg that is not a usable number", () => {
+    expect(waiverLegsToFetch([atLeg(null), atLeg("13")], 14).sort()).toEqual([13, 14]);
+  });
+});
+
+describe("only the same leg competed", () => {
+  // Both legs get fetched when a period straddles them, and the same player is
+  // often claimed in consecutive weeks. Last week's bid is not this week's
+  // nearest challenger.
+  const thisLeg = { ...claim("m", 20, "complete", "11648", "carnade"), leg: 13 };
+  const lastLeg = { ...claim("r", 18, "failed", "11648", "rival"), leg: 12 };
+  const sameLeg = { ...claim("r2", 9, "failed", "11648", "rival"), leg: 13 };
+
+  it("ignores a rival from another leg", () => {
+    expect(bidOutcome(thisLeg, [thisLeg, lastLeg])).toBeNull();
+  });
+
+  it("reports the best rival within my own leg", () => {
+    expect(bidOutcome(thisLeg, [thisLeg, lastLeg, sameLeg]))
+      .toEqual({ direction: "down", amount: 9 });
+  });
+
+  it("compares anyway when a leg is missing from either side", () => {
+    const noLeg = claim("r3", 9, "failed", "11648", "rival");
+    expect(bidOutcome(thisLeg, [thisLeg, noLeg]))
+      .toEqual({ direction: "down", amount: 9 });
+  });
+});
+
+describe("the real week 14 rows", () => {
+  // Pulled from Sleeper on 2026-12-10 — leg 13 of leagues 1311993051345854464
+  // (Fantasy Fools) and 1312439200569622528 (Dårarnas Kamp 9), the claims the
+  // page was showing blank.
+  const ME = "872150198389014528";
+
+  it("reports the Kedon Slovis win in Fantasy Fools", () => {
+    const myWin = { ...claim("ff1", 41, "complete", "11648", ME), leg: 13 };
+    const field = [
+      myWin,
+      { ...claim("ff2", 0, "failed", "11648", "rivalA"), leg: 13 },
+      { ...claim("ff3", 0, "failed", "11648", "rivalB"), leg: 13 },
+    ];
+    expect(bidOutcome(myWin, field)).toEqual({ direction: "down", amount: 0 });
+  });
+
+  it("reports the Kedon Slovis loss in Dårarnas Kamp", () => {
+    const myLoss = { ...claim("dk1", 33, "failed", "11648", ME), leg: 13 };
+    const field = [
+      myLoss,
+      { ...claim("dk2", 37, "complete", "11648", "rivalA"), leg: 13 },
+      { ...claim("dk3", 8, "failed", "11648", "rivalB"), leg: 13 },
+    ];
+    expect(bidOutcome(myLoss, field)).toEqual({ direction: "up", amount: 37 });
   });
 });
