@@ -56,8 +56,16 @@ export function bidOutcome(mine, claimsForPlayer) {
   const myBid = bidOf(mine);
   if (myBid === null) return null;
 
+  // Other managers only. Two claims of your own on the same player compare
+  // against nothing useful — and in a real case they read as nonsense: a $0
+  // claim of yours won a player and a $1 claim of yours then failed, because
+  // the first had already taken him. Comparing the two said "it went for $0"
+  // against a $1 bid.
   const others = (claimsForPlayer || []).filter(
-    (txn) => txn && txn.transaction_id !== mine.transaction_id
+    (txn) =>
+      txn &&
+      txn.transaction_id !== mine.transaction_id &&
+      !(mine.creator && txn.creator && txn.creator === mine.creator)
   );
   if (others.length === 0) return null;
 
@@ -69,20 +77,23 @@ export function bidOutcome(mine, claimsForPlayer) {
       -Infinity
     );
     if (!Number.isFinite(best)) return null;
-    return {
-      direction: best === myBid ? "level" : "down",
-      amount: best,
-    };
+    if (best === myBid) return { direction: "level", amount: best };
+    // A rival above you who still lost means the claim was not settled on
+    // money — processing order, roster space, budget. Saying nothing beats
+    // drawing an arrow that points the wrong way.
+    if (best > myBid) return null;
+    return { direction: "down", amount: best };
   }
 
   if (mine.status === "failed") {
     const winner = others.find((txn) => txn.status === "complete");
     const winningBid = bidOf(winner);
     if (winningBid === null) return null;
-    return {
-      direction: winningBid === myBid ? "level" : "up",
-      amount: winningBid,
-    };
+    if (winningBid === myBid) return { direction: "level", amount: winningBid };
+    // Won for less than you offered: again not a decision about money, so
+    // there is no honest direction to point.
+    if (winningBid < myBid) return null;
+    return { direction: "up", amount: winningBid };
   }
 
   // Pending or proposed: nothing has been decided yet.

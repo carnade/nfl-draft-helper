@@ -88,18 +88,18 @@ describe("bidOutcome", () => {
   it("counts a rival's failed bid as the one to beat", () => {
     // A losing bid is exactly what says how close the auction was.
     const mineWon = claim("m", 40, "complete");
-    expect(bidOutcome(mineWon, [mineWon, claim("r", 39, "failed")]))
+    expect(bidOutcome(mineWon, [mineWon, claim("r", 39, "failed", "13670", "them")]))
       .toEqual({ direction: "down", amount: 39 });
   });
 
   it("calls a tie level rather than a direction", () => {
     // Equal bids are settled on waiver priority, so no arrow would be honest.
     const mineWon = claim("m", 30, "complete");
-    expect(bidOutcome(mineWon, [mineWon, claim("r", 30, "failed")]))
+    expect(bidOutcome(mineWon, [mineWon, claim("r", 30, "failed", "13670", "them")]))
       .toEqual({ direction: "level", amount: 30 });
 
     const lostOnTie = claim("m", 30, "failed");
-    expect(bidOutcome(lostOnTie, [lostOnTie, claim("r", 30, "complete")]))
+    expect(bidOutcome(lostOnTie, [lostOnTie, claim("r", 30, "complete", "13670", "them")]))
       .toEqual({ direction: "level", amount: 30 });
   });
 
@@ -111,7 +111,7 @@ describe("bidOutcome", () => {
   it("says nothing when a loss had no winner", () => {
     // A claim can fail for reasons that are not a bid — a full roster, no
     // budget left — and then no completed claim exists to compare with.
-    expect(bidOutcome(mineLost, [mineLost, claim("r", 50, "failed")])).toBeNull();
+    expect(bidOutcome(mineLost, [mineLost, claim("r", 50, "failed", "13670", "them")])).toBeNull();
   });
 
   it("says nothing about a claim still waiting", () => {
@@ -126,20 +126,19 @@ describe("bidOutcome", () => {
     expect(bidOutcome(noBid, [noBid, winner])).toBeNull();
   });
 
-  it("does not treat a second claim of my own as a rival to itself", () => {
+  it("ignores my own other claims on the same player", () => {
     const first = claim("m1", 21, "failed", "13670", "me");
     const alsoMine = claim("m2", 19, "failed", "13670", "me");
-    // Mine is excluded by transaction id rather than by creator, so two of my
-    // own claims on one player still compare against each other honestly —
-    // but neither compares against itself.
     expect(bidOutcome(first, [first])).toBeNull();
+    expect(bidOutcome(first, [first, alsoMine])).toBeNull();
+    // A real rival is still found past them.
     expect(bidOutcome(first, [first, alsoMine, winner]))
       .toEqual({ direction: "up", amount: 55 });
   });
 
   it("copes with a rival carrying no bid at all", () => {
     const mineWon = claim("m", 10, "complete");
-    const odd = { ...claim("r", null, "failed"), settings: {} };
+    const odd = { ...claim("r", null, "failed", "13670", "them"), settings: {} };
     expect(bidOutcome(mineWon, [mineWon, odd])).toBeNull();
   });
 });
@@ -166,5 +165,44 @@ describe("describeBidOutcome", () => {
 
   it("is null for nothing to describe", () => {
     expect(describeBidOutcome(null, 21)).toBeNull();
+  });
+});
+
+
+describe("claims that were not decided on money", () => {
+  // From Fantasy Fools week 13. Two claims of carnade's on the same player:
+  // the $0 won and the $1 then failed, because the first had already taken
+  // him. Nothing about that was a bidding contest, and an arrow would have
+  // pointed the wrong way — "it went for $0" against a $1 bid.
+  const myWinAtZero = claim("w", 0, "complete", "13200", "carnade");
+  const myLossAtOne = claim("l", 1, "failed", "13200", "carnade");
+
+  it("says nothing about either of two claims of my own", () => {
+    const field = [myWinAtZero, myLossAtOne];
+    expect(bidOutcome(myLossAtOne, field)).toBeNull();
+    expect(bidOutcome(myWinAtZero, field)).toBeNull();
+  });
+
+  it("says nothing when a win was beaten on money and still won", () => {
+    // Someone bid more and lost anyway — processing order, roster space, an
+    // empty budget. Not a money decision, so there is no honest direction.
+    const mineWon = claim("m", 10, "complete", "p", "me");
+    const richerLoser = claim("r", 40, "failed", "p", "them");
+    expect(bidOutcome(mineWon, [mineWon, richerLoser])).toBeNull();
+  });
+
+  it("says nothing when a loss was to a smaller bid", () => {
+    const mineLost = claim("m", 20, "failed", "p", "me");
+    const cheaperWinner = claim("r", 5, "complete", "p", "them");
+    expect(bidOutcome(mineLost, [mineLost, cheaperWinner])).toBeNull();
+  });
+
+  it("still reports the ordinary cases", () => {
+    // The third of carnade's rows: $41 won, and nobody else bid anything.
+    const mineWon = claim("m", 41, "complete", "11648", "carnade");
+    const rivals = [claim("a", 0, "failed", "11648", "x"),
+                    claim("b", 0, "failed", "11648", "y")];
+    expect(bidOutcome(mineWon, [mineWon, ...rivals]))
+      .toEqual({ direction: "down", amount: 0 });
   });
 });

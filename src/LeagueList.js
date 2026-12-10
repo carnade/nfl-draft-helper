@@ -1231,12 +1231,14 @@ function LeagueList() {
     const cacheKey = `waiver_cache_${userName}`;
     try {
       const cached = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
-      if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
+      // `cached.rivals` is absent from anything written before the rival bids
+      // existed. Treating that as an empty comparison silently disabled the
+      // feature for half an hour after the deploy; treating it as a stale
+      // cache refetches instead.
+      if (cached && Date.now() - cached.ts < 30 * 60 * 1000 && cached.rivals) {
         setWaiverData(cached.waiverData);
         setWaiverPlayerNames(cached.playerNames);
-        // Absent from a cache written before this existed, which reads as
-        // "no comparison" rather than as an error.
-        setWaiverRivals(cached.rivals || {});
+        setWaiverRivals(cached.rivals);
         setWaiverBidsMoney(cached.bidsMoney || {});
         return;
       }
