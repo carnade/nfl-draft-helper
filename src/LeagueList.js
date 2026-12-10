@@ -36,6 +36,12 @@ import { findIrIssues, findIrReturnIssues } from "./irIssues";
 import { useSleeperAuth } from "./auth";
 import { positionClass } from "./positionColors";
 import { resolvePlayerSearch, leaguesWithPlayer, playerKey } from "./playerSearch";
+import {
+  claimsByAddedPlayer,
+  leagueBidsMoney,
+  bidOutcome,
+  describeBidOutcome,
+} from "./waiverBids";
 
 // The two Sleeper calls in this file have to agree about the season.
 const SEASON = 2026;
@@ -132,7 +138,7 @@ async function submitReserve({ leagueId, rosterId, reserve, token, signal }) {
 
 const LEAGUE_COLUMNS = 8;
 
-function WaiverRows({ txns, names }) {
+function WaiverRows({ txns, names, rivals, bidsMoney }) {
   return txns
     .slice()
     .sort((a, b) => b.created - a.created)
@@ -160,6 +166,22 @@ function WaiverRows({ txns, names }) {
             <span className="waiver-drop">− {drops.map(id => names[id] || id).join(", ")}</span>
           )}
           {bid != null && <span className="waiver-bid">${bid}</span>}
+          {(() => {
+            // What the rest of the table offered. A direction and an amount,
+            // never a name: who outbid you matters less than by how much.
+            if (!bidsMoney) return null;
+            const told = describeBidOutcome(
+              bidOutcome(t, (rivals || {})[adds[0]]), bid);
+            if (!told) return null;
+            return (
+              <span
+                className={`waiver-rival waiver-rival-${told.direction}`}
+                title={told.title}
+              >
+                {told.arrow} (${told.amount})
+              </span>
+            );
+          })()}
         </div>
       );
     });
@@ -204,6 +226,11 @@ function LeagueList() {
 
   const [waiverData, setWaiverData] = useState({});       // { league_id: Transaction[] }
   const [waiverPlayerNames, setWaiverPlayerNames] = useState({}); // { player_id: name }
+  // { league_id: { player_id: Transaction[] } } — every claim in the league,
+  // so a row can say what the other bids were.
+  const [waiverRivals, setWaiverRivals] = useState({});
+  // { league_id: bool } — false in a priority league, where every bid is 0.
+  const [waiverBidsMoney, setWaiverBidsMoney] = useState({});
   const [waiverLoading, setWaiverLoading] = useState(false);
   const [waiverArchiveOpen, setWaiverArchiveOpen] = useState(false);
   const [currentWeek, setCurrentWeek] = useState(null);
@@ -1207,6 +1234,10 @@ function LeagueList() {
       if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
         setWaiverData(cached.waiverData);
         setWaiverPlayerNames(cached.playerNames);
+        // Absent from a cache written before this existed, which reads as
+        // "no comparison" rather than as an error.
+        setWaiverRivals(cached.rivals || {});
+        setWaiverBidsMoney(cached.bidsMoney || {});
         return;
       }
     } catch {}
@@ -1228,6 +1259,8 @@ function LeagueList() {
       const weeks = currentWeek === 0 ? [1] : [currentWeek];
       const allPlayerIds = new Set();
       const newWaiverData = {};
+      const newWaiverRivals = {};
+      const newWaiverBidsMoney = {};
 
       await Promise.all(
         leagues.map(async (league) => {
@@ -1288,6 +1321,11 @@ function LeagueList() {
           // Use GraphQL results if request succeeded, else fall back to REST
           const all = graphqlSucceeded ? graphqlTxns : mine;
           newWaiverData[league.league_id] = all;
+          // Every claim in the league for the same week, which the REST fetch
+          // above already has in hand — the narrowing to `mine` happens after
+          // it. So the rival bids cost no extra request, on either path.
+          newWaiverRivals[league.league_id] = claimsByAddedPlayer(deduped);
+          newWaiverBidsMoney[league.league_id] = leagueBidsMoney(deduped);
           // For non-GraphQL transactions still collect player IDs for REST name resolution
           all.forEach(t => {
             if (!graphqlPlayerMap[Object.keys(t.adds || {})[0]]) {
@@ -1302,6 +1340,8 @@ function LeagueList() {
       );
 
       setWaiverData(newWaiverData);
+      setWaiverRivals(newWaiverRivals);
+      setWaiverBidsMoney(newWaiverBidsMoney);
 
       // Collect inline player names from GraphQL player_map
       const inlineNames = {};
@@ -1331,7 +1371,10 @@ function LeagueList() {
 
       // Save to 30-min cache
       try {
-        sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), waiverData: newWaiverData, playerNames: nameMap }));
+        sessionStorage.setItem(cacheKey, JSON.stringify({
+          ts: Date.now(), waiverData: newWaiverData, playerNames: nameMap,
+          rivals: newWaiverRivals, bidsMoney: newWaiverBidsMoney,
+        }));
       } catch {}
     } catch (err) {
       console.error("Error fetching waiver data:", err);
@@ -2411,7 +2454,9 @@ function LeagueList() {
                       {sections.map(({ league, current }) => current.length > 0 && (
                         <div key={league.league_id} className="waiver-league-section">
                           <h3>{league.name}</h3>
-                          <WaiverRows txns={current} names={waiverPlayerNames} />
+                          <WaiverRows txns={current} names={waiverPlayerNames}
+                            rivals={waiverRivals[league.league_id]}
+                            bidsMoney={waiverBidsMoney[league.league_id]} />
                         </div>
                       ))}
                       {archivedCount > 0 && (
@@ -2430,7 +2475,9 @@ function LeagueList() {
                           {waiverArchiveOpen && sections.map(({ league, past }) => past.length > 0 && (
                             <div key={league.league_id} className="waiver-league-section">
                               <h3>{league.name}</h3>
-                              <WaiverRows txns={past} names={waiverPlayerNames} />
+                              <WaiverRows txns={past} names={waiverPlayerNames}
+                                rivals={waiverRivals[league.league_id]}
+                                bidsMoney={waiverBidsMoney[league.league_id]} />
                             </div>
                           ))}
                         </div>

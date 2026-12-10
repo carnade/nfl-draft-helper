@@ -1,0 +1,106 @@
+// waiverBids.js — what the other bids on a claim were.
+//
+// The Leagues page shows your own bid on a waiver claim, which tells you what
+// you offered and nothing about whether it was close. Sleeper's transaction
+// list is public and carries every manager's bid, winners included, and the
+// page already fetches the whole list before narrowing it to yours — so the
+// comparison costs no extra request.
+//
+// What is shown is a direction and an amount, never a name: who outbid you is
+// less interesting than by how much.
+
+/** Claims indexed by the player they add, so rivals for one player are together. */
+export function claimsByAddedPlayer(transactions) {
+  const byPlayer = {};
+  (transactions || []).forEach((txn) => {
+    if (txn?.type !== "waiver") return;
+    Object.keys(txn.adds || {}).forEach((playerId) => {
+      (byPlayer[playerId] = byPlayer[playerId] || []).push(txn);
+    });
+  });
+  return byPlayer;
+}
+
+const bidOf = (txn) => {
+  const bid = txn?.settings?.waiver_bid;
+  return typeof bid === "number" ? bid : null;
+};
+
+/**
+ * Whether this league bids money at all.
+ *
+ * A priority-based league reports every bid as 0, so "lost, and it went for
+ * $0" would be noise dressed up as information. One non-zero bid anywhere in
+ * the week is enough to say the league uses FAAB.
+ */
+export function leagueBidsMoney(transactions) {
+  return (transactions || []).some((txn) => (bidOf(txn) || 0) > 0);
+}
+
+/**
+ * How your bid compared with the rest, as {direction, amount}, or null.
+ *
+ * The direction points to where the other figure sits relative to yours, which
+ * is the whole of what is worth knowing without a name attached:
+ *
+ *   lost  -> "up",   and the amount is the winning bid: it went for more
+ *   won   -> "down", and the amount is the best rival bid: your nearest
+ *            challenger was below you, by this much less
+ *   level -> the two were equal and waiver priority decided it, not money
+ *
+ * Null when there is nothing to compare: an uncontested win, a claim that
+ * failed for some reason other than being outbid — a full roster, no budget —
+ * so no completed claim exists, or a claim still pending.
+ */
+export function bidOutcome(mine, claimsForPlayer) {
+  const myBid = bidOf(mine);
+  if (myBid === null) return null;
+
+  const others = (claimsForPlayer || []).filter(
+    (txn) => txn && txn.transaction_id !== mine.transaction_id
+  );
+  if (others.length === 0) return null;
+
+  if (mine.status === "complete") {
+    // The best anyone else offered. Any status: a rival's failed bid is
+    // exactly the thing that says how close the auction was.
+    const best = others.reduce(
+      (most, txn) => Math.max(most, bidOf(txn) ?? -Infinity),
+      -Infinity
+    );
+    if (!Number.isFinite(best)) return null;
+    return {
+      direction: best === myBid ? "level" : "down",
+      amount: best,
+    };
+  }
+
+  if (mine.status === "failed") {
+    const winner = others.find((txn) => txn.status === "complete");
+    const winningBid = bidOf(winner);
+    if (winningBid === null) return null;
+    return {
+      direction: winningBid === myBid ? "level" : "up",
+      amount: winningBid,
+    };
+  }
+
+  // Pending or proposed: nothing has been decided yet.
+  return null;
+}
+
+const ARROW = { up: "↑", down: "↓", level: "=" };
+
+/** The arrow, the amount, and a sentence for anyone who cannot see the arrow. */
+export function describeBidOutcome(outcome, myBid) {
+  if (!outcome) return null;
+  const { direction, amount } = outcome;
+  const mine = typeof myBid === "number" ? `$${myBid}` : "your bid";
+  const title =
+    direction === "up"
+      ? `Won for $${amount}, above your ${mine}`
+      : direction === "down"
+      ? `Next best bid was $${amount}, below your ${mine}`
+      : `Tied at $${amount} — decided on waiver priority, not money`;
+  return { arrow: ARROW[direction], amount, title, direction };
+}
