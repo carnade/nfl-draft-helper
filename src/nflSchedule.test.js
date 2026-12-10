@@ -1,9 +1,4 @@
-import {
-  lockedTeamsFor,
-  byeTeamsFor,
-  kickoffsByTeam,
-  teamsPlayingIn,
-} from "./nflSchedule";
+import { lockedTeamsFor, byeTeamsFor, kickoffsByTeam, teamsPlayingIn, opponentsFor } from "./nflSchedule";
 import { parseGameStartToUtc } from "./dfsKickoff";
 
 // Shaped like Sleeper's /schedule/nfl/regular/{season}: the whole season in one
@@ -110,5 +105,47 @@ describe("teamsPlayingIn", () => {
   it("is empty when the schedule did not load, which is not a league-wide bye", () => {
     expect(teamsPlayingIn([]).size).toBe(0);
     expect(teamsPlayingIn(undefined).size).toBe(0);
+  });
+});
+
+// ── Who a team plays ───────────────────────────────────────────────────────
+//
+// The Start/Sit page took a player's opponent from the projection and DFS
+// feeds alone, so a player neither of them listed had none — and the page read
+// that absence as a bye. On week 14 that put Kyler Murray, a backup on MIN who
+// plays NE and is simply projected 0.0, on a bye; while DAL, genuinely on bye,
+// was indistinguishable from him.
+
+describe("opponentsFor", () => {
+  const schedule = [
+    { week: 14, home: "MIN", away: "NE" },
+    { week: 14, home: "SF", away: "SEA" },
+    { week: 13, home: "DAL", away: "SEA" },
+  ];
+
+  it("reads both sides of every game that week", () => {
+    expect(opponentsFor(schedule, 14)).toEqual({
+      MIN: "NE", NE: "MIN", SF: "SEA", SEA: "SF",
+    });
+  });
+
+  it("leaves out a team on bye, which is how a bye is told from a gap", () => {
+    // DAL plays in week 13 but not 14, so it has no week-14 opponent — and
+    // byeTeamsFor is what says that is a bye rather than missing data.
+    expect(opponentsFor(schedule, 14).DAL).toBeUndefined();
+    expect(byeTeamsFor(schedule, 14).has("DAL")).toBe(true);
+  });
+
+  it("ignores other weeks", () => {
+    expect(opponentsFor(schedule, 13)).toEqual({ DAL: "SEA", SEA: "DAL" });
+  });
+
+  it("skips a game missing a side rather than inventing one", () => {
+    expect(opponentsFor([{ week: 14, home: "MIN" }], 14)).toEqual({});
+  });
+
+  it("is empty for a schedule that did not load", () => {
+    expect(opponentsFor(null, 14)).toEqual({});
+    expect(opponentsFor([], 14)).toEqual({});
   });
 });
