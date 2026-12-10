@@ -51,6 +51,7 @@ export default function Changelog() {
       ],
     },
     {
+      date: "2026-12-10",
       title: "Waiver claims now say what the other bids were",
       items: [
         "A waiver row showed what you bid and nothing about whether it was close. It now ends with an arrow and an amount: \u2191 ($55) on a claim you lost means it went for $55, and \u2193 ($35) on one you won means your nearest rival was $35 \u2014 which is roughly how much you overpaid by.",
