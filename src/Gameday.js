@@ -6,6 +6,7 @@ import { loadHiddenLeagues, visibleLeagues } from "./leagueVisibility";
 import {
   finalOutcome,
   gameStatesByTeam,
+  opponentLeg,
   recordLabel,
   remainingForStarter,
 } from "./gamedayOutcome";
@@ -213,9 +214,12 @@ function buildMatchupResult(
   const myLeg = legs.find((l) => l.roster_id === myRoster.roster_id);
   if (!myLeg) return null;
 
-  const oppLeg = legs.find(
-    (l) => l.matchup_id === myLeg.matchup_id && l.roster_id !== myRoster.roster_id
-  );
+  // See opponentLeg(): a leg with no matchup_id is on a bye and is paired with
+  // nobody. This used to search for "the other leg carrying my matchup_id",
+  // which in a playoff week found another roster sitting the round out, because
+  // null === null.
+  const onBye = myLeg.matchup_id == null;
+  const oppLeg = opponentLeg(legs, myLeg);
 
   const myProj = myLeg.proj_points ?? 0;
   const oppProj = oppLeg?.proj_points ?? 0;
@@ -310,6 +314,10 @@ function buildMatchupResult(
     myStarted: mine.started > 0,
     oppStarted: opp.started > 0,
     oppName,
+    // Said plainly rather than inferred from a null opponent, because the two
+    // are different things to show: a bye is a week this team sits out, where
+    // "no matchup data" is a week we could not read.
+    onBye,
     // On the label line beside the played count, so the card says what it said
     // before plus three characters and keeps its height.
     myRecord: recordLabel(myRoster?.settings),
@@ -1084,8 +1092,54 @@ export default function Gameday() {
             </div>
             {!matchup ? (
               <div className="gameday-no-matchup">No matchup data</div>
+            ) : matchup.onBye ? (
+              /* The score still counts — it is the week's points and in a
+                 best-ball playoff tournament it is what the team is judged on
+                 — but there is nobody to compare it with, so it is shown on
+                 its own, greyed, with no "vs" and no result. */
+              <div className="gameday-matchup gd-bye">
+                <div className="gameday-score gd-bye-score">
+                  <div className="gameday-score-value">{matchup.myLive.toFixed(2)}</div>
+                  {matchup.myStarted && (
+                    <div className="gameday-score-initial" title="Projection before kickoff">
+                      from {matchup.myProj.toFixed(2)}
+                    </div>
+                  )}
+                  {matchup.myMax != null && (
+                    <div
+                      className="gameday-score-max"
+                      title={`Best lineup available: ${matchup.myMax.toFixed(
+                        2
+                      )} — ${(matchup.myMax - matchup.myLive).toFixed(2)} left on the bench`}
+                    >
+                      max {matchup.myMax.toFixed(2)}
+                    </div>
+                  )}
+                  <div className="gameday-score-label">You</div>
+                  {(matchup.myRecord || matchup.myStarters > 0) && (
+                    <div className="gameday-score-meta">
+                      {matchup.myRecord && (
+                        <span className="gd-record" title="Record this season">
+                          {matchup.myRecord}
+                        </span>
+                      )}
+                      {matchup.myStarters > 0 && (
+                        <span className="gd-played" title="Starters whose games have finished">
+                          {matchup.myPlayed}/{matchup.myStarters}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div
+                  className="gd-bye-tag"
+                  title="No opponent this round — the bracket sits this team out, and the score stands on its own"
+                >
+                  bye round
+                </div>
+              </div>
             ) : matchup.predictedWin === null ? (
-              <div className="gameday-no-matchup">Bye week</div>
+              <div className="gameday-no-matchup">No opponent</div>
             ) : (
               <div className="gameday-matchup">
                 <div className={`gameday-score ${matchup.predictedWin ? "win" : "loss"}`}>
@@ -1206,9 +1260,28 @@ export default function Gameday() {
                 {leagueName}
               </a>
             </div>
-            {!matchup || matchup.predictedWin === null ? (
+            {matchup && matchup.onBye ? (
+              /* The compact row has no room for a second score anyway, so the
+                 bye is the one case where it can say everything the card does:
+                 the score, how much of it has been played, and that there is
+                 nothing to compare it with. */
+              <>
+                <div className="gameday-list-item gameday-list-proj gd-bye-score">
+                  {matchup.myLive.toFixed(2)}
+                </div>
+                <div className="gameday-list-item gd-bye-tag" style={{ gridColumn: "span 3" }}>
+                  bye round
+                  {matchup.myStarters > 0 && (
+                    <span className="gd-played" title="Starters whose games have finished">
+                      {matchup.myPlayed}/{matchup.myStarters}
+                    </span>
+                  )}
+                </div>
+                <div className="gameday-list-item">—</div>
+              </>
+            ) : !matchup || matchup.predictedWin === null ? (
               <div className="gameday-list-item gameday-no-matchup" style={{ gridColumn: "span 5" }}>
-                {!matchup ? "No data" : "Bye week"}
+                {!matchup ? "No data" : "No opponent"}
               </div>
             ) : (
               <>

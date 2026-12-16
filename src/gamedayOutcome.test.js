@@ -2,6 +2,7 @@ import {
   finalOutcome,
   gameState,
   gameStatesByTeam,
+  opponentLeg,
   recordLabel,
   remainingForStarter,
   starterState,
@@ -208,5 +209,82 @@ describe("recordLabel", () => {
     expect(recordLabel(null)).toBeNull();
     expect(recordLabel({})).toBeNull();
     expect(recordLabel({ wins: 6 })).toBeNull();
+  });
+});
+
+describe("opponentLeg", () => {
+  // Swedish Dynasty Super League, week 15, read from Sleeper on 2026-12-20.
+  // Six of twelve teams make the playoffs, so the bracket pairs eight rosters
+  // and leaves four with no matchup_id at all — the two playoff byes and two
+  // more sitting the round out. carnade is roster 7.
+  const WEEK_15 = [
+    { roster_id: 3, matchup_id: 1 },
+    { roster_id: 10, matchup_id: 1 },
+    { roster_id: 9, matchup_id: 2 },
+    { roster_id: 12, matchup_id: 2 },
+    { roster_id: 2, matchup_id: 4 },
+    { roster_id: 5, matchup_id: 4 },
+    { roster_id: 6, matchup_id: 5 },
+    { roster_id: 8, matchup_id: 5 },
+    { roster_id: 1, matchup_id: null },
+    { roster_id: 4, matchup_id: null },
+    { roster_id: 7, matchup_id: null },
+    { roster_id: 11, matchup_id: null },
+  ];
+
+  const legOf = (rosterId) => WEEK_15.find((l) => l.roster_id === rosterId);
+
+  it("pairs a real matchup", () => {
+    expect(opponentLeg(WEEK_15, legOf(3))).toBe(legOf(10));
+    expect(opponentLeg(WEEK_15, legOf(10))).toBe(legOf(3));
+  });
+
+  it("gives a bye nobody to play", () => {
+    // The bug: null === null, so the old search found roster 1 and the page
+    // showed carnade playing a team that is also sitting the round out,
+    // projected winner and all.
+    expect(opponentLeg(WEEK_15, legOf(7))).toBeNull();
+  });
+
+  it("gives every unpaired roster the same answer", () => {
+    // Not just mine — whichever of the four is being looked at, there is no
+    // opponent. Otherwise the pairing would depend on list order.
+    [1, 4, 7, 11].forEach((rosterId) => {
+      expect(opponentLeg(WEEK_15, legOf(rosterId))).toBeNull();
+    });
+  });
+
+  it("treats an undefined matchup_id as a bye too", () => {
+    // The REST payload omits the key where GraphQL sends null.
+    const legs = [{ roster_id: 7 }, { roster_id: 1 }];
+    expect(opponentLeg(legs, legs[0])).toBeNull();
+  });
+
+  it("does not pair a roster with itself", () => {
+    const solo = [{ roster_id: 7, matchup_id: 3 }];
+    expect(opponentLeg(solo, solo[0])).toBeNull();
+  });
+
+  it("copes with nothing to look in", () => {
+    expect(opponentLeg(null, { roster_id: 7, matchup_id: 1 })).toBeNull();
+    expect(opponentLeg([], { roster_id: 7, matchup_id: 1 })).toBeNull();
+    expect(opponentLeg(WEEK_15, null)).toBeNull();
+    expect(opponentLeg(WEEK_15, undefined)).toBeNull();
+  });
+
+  it("is what finalOutcome is told, so a bye has no result", () => {
+    // The two halves fit together: no opponent, so nothing to win or lose.
+    const mine = legOf(7);
+    expect(
+      finalOutcome({
+        hasOpponent: !!opponentLeg(WEEK_15, mine),
+        myPlayed: 9,
+        myStarters: 9,
+        oppPlayed: 0,
+        oppStarters: 0,
+        myLive: 131.4,
+        oppLive: 0,
+      })
+    ).toBeNull();
   });
 });

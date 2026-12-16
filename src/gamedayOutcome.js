@@ -5,6 +5,32 @@
 // that has not started anybody, and a tie.
 
 /**
+ * The leg facing mine this round, or null when there is nobody.
+ *
+ * The rule that matters: **a leg with no `matchup_id` is on a bye**, and is not
+ * paired with anything. Sleeper leaves `matchup_id` null for every roster
+ * sitting the round out, so in a playoff week several share that absence —
+ * Swedish Dynasty's week 15 had four. `null === null`, so searching for "the
+ * other leg carrying my matchup_id" found one of them and the page showed a
+ * contest that does not exist, complete with a projected winner.
+ *
+ * A bye is therefore not the same as "no data". It has a score, it just has
+ * nothing to compare the score with.
+ */
+export function opponentLeg(legs, mine) {
+  if (!mine || mine.matchup_id == null) return null;
+  return (
+    (legs || []).find(
+      (leg) =>
+        leg &&
+        leg !== mine &&
+        leg.matchup_id === mine.matchup_id &&
+        leg.roster_id !== mine.roster_id
+    ) || null
+  );
+}
+
+/**
  * "win" | "loss" | "tie" once every starter on both sides has played, else null.
  *
  * Both sides, deliberately. A matchup where my players are all done but the
