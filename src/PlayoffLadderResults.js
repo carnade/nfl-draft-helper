@@ -16,6 +16,8 @@ import {
   bubbleTeams,
   fieldMovement,
   hasMovement,
+  finalCut,
+  finalCutMoved,
   weeksPlayed,
   standingsTable,
 } from './playoffStatus';
@@ -36,6 +38,40 @@ function Points({ value }) {
     </span>
   );
 }
+
+// Who came in and who fell out, used both for a week-to-week change in the
+// provisional field and for the final cut that settled it. One component
+// because the two must read identically — the whole value of the second is
+// that it is the same list, still there after the field is fixed.
+function MovementRows({ movement }) {
+  return (
+    <ul className="plr-movement">
+      {movement.in.map((team) => (
+        <li
+          key={`in-${participantKey(team)}`}
+          className="plr-movement-row plr-movement-in"
+        >
+          <span className="plr-movement-tag">in</span>
+          <span className="plr-week-name">{team.playername}</span>
+          <span className="plr-week-league">{team.league_name}</span>
+          <Points value={team.qualifying_points} />
+        </li>
+      ))}
+      {movement.out.map((team) => (
+        <li
+          key={`out-${participantKey(team)}`}
+          className="plr-movement-row plr-movement-out"
+        >
+          <span className="plr-movement-tag">out</span>
+          <span className="plr-week-name">{team.playername}</span>
+          <span className="plr-week-league">{team.league_name}</span>
+          <Points value={team.qualifying_points} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 
 function FieldList({ teams, pointsLabel }) {
   return (
@@ -293,30 +329,7 @@ function PlayoffLadderResults({ entry, baseUrl, reloadKey }) {
                     In and out since week {fieldMovement(entry).sinceWeek ?? '?'}
                   </h3>
                   {hasMovement(entry) ? (
-                    <ul className="plr-movement">
-                      {fieldMovement(entry).in.map((team) => (
-                        <li
-                          key={`in-${participantKey(team)}`}
-                          className="plr-movement-row plr-movement-in"
-                        >
-                          <span className="plr-movement-tag">in</span>
-                          <span className="plr-week-name">{team.playername}</span>
-                          <span className="plr-week-league">{team.league_name}</span>
-                          <Points value={team.qualifying_points} />
-                        </li>
-                      ))}
-                      {fieldMovement(entry).out.map((team) => (
-                        <li
-                          key={`out-${participantKey(team)}`}
-                          className="plr-movement-row plr-movement-out"
-                        >
-                          <span className="plr-movement-tag">out</span>
-                          <span className="plr-week-name">{team.playername}</span>
-                          <span className="plr-week-league">{team.league_name}</span>
-                          <Points value={team.qualifying_points} />
-                        </li>
-                      ))}
-                    </ul>
+                    <MovementRows movement={fieldMovement(entry)} />
                   ) : (
                     <p className="plr-note">
                       Nobody moved — the same teams are in line as last week.
@@ -339,6 +352,79 @@ function PlayoffLadderResults({ entry, baseUrl, reloadKey }) {
           The field is set and week {entry.week} is being played. Scores appear
           once the week has finished.
         </p>
+      )}
+
+      {/* ── How the field was settled ──────────────────────────────────────
+          The one reckoning that decided anything, kept for the life of the
+          playoff. The weekly previews each said what had moved and then the
+          final move — the one that actually put a team in or left it out —
+          used to disappear along with the provisional field it was measured
+          against. */}
+      {entry.status !== 'scheduled' && finalCut(entry) && (
+        <div className="plr-section">
+          <h2 className="plr-heading">
+            How the field was settled
+            {finalCut(entry).asOfWeek != null &&
+              ` — on the standings after week ${finalCut(entry).asOfWeek}`}
+          </h2>
+          {finalCutMoved(entry) ? (
+            <>
+              <p className="plr-note">
+                What changed between the last selection
+                {finalCut(entry).sinceWeek != null &&
+                  `, after week ${finalCut(entry).sinceWeek},`}
+                {' '}and the field that actually started. Points are the season
+                totals these teams finished the qualifying period on.
+              </p>
+              <MovementRows movement={finalCut(entry)} />
+            </>
+          ) : (
+            <p className="plr-note">
+              Nobody moved at the last reckoning — the teams in line
+              {finalCut(entry).sinceWeek != null &&
+                ` after week ${finalCut(entry).sinceWeek}`}
+              {' '}are the teams that started.
+            </p>
+          )}
+
+          {finalCut(entry).bubble.length > 0 && (
+            <>
+              <h3 className="plr-subheading">Just missed</h3>
+              <ul className="plr-bubble">
+                {finalCut(entry).bubble.map((team) => (
+                  <li
+                    key={participantKey(team)}
+                    className={
+                      team.nearest
+                        ? 'plr-bubble-row plr-bubble-next'
+                        : 'plr-bubble-row'
+                    }
+                  >
+                    <span className="plr-week-name">{team.playername}</span>
+                    <span className="plr-week-league">
+                      {team.league_name} #{team.leagie_position}
+                    </span>
+                    {team.nearest && (
+                      <span
+                        className="plr-bubble-tag"
+                        title="The first team outside the cut in its league"
+                      >
+                        first out
+                      </span>
+                    )}
+                    <Points value={team.qualifying_points} />
+                    <span className="plr-bubble-gap">
+                      {Number(team.behind).toFixed(1)} short
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="plr-note">
+                How far each finished off its own league's cut.
+              </p>
+            </>
+          )}
+        </div>
       )}
 
       {/* ── The standings grid: a row per team, a column per week ─────────── */}

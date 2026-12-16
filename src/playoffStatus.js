@@ -140,6 +140,36 @@ export function hasMovement(entry) {
   return !!movement && (movement.in.length > 0 || movement.out.length > 0);
 }
 
+/**
+ * The cut that settled the field, as {sinceWeek, asOfWeek, in, out, bubble}.
+ *
+ * Null for a playoff that has not been settled, or one settled before this was
+ * recorded. Every weekly preview said who had come in and who had dropped out,
+ * and then the one reckoning that decided anything threw its own record away
+ * with the provisional field — so the move that actually put a team in or left
+ * it out was the only one that could not be looked up afterwards.
+ *
+ * Kept separate from fieldMovement() rather than folded into it: that one is
+ * "since last week, and it may change again", this one is final.
+ */
+export function finalCut(entry) {
+  const cut = (entry || {}).final_cut;
+  if (!cut) return null;
+  return {
+    sinceWeek: cut.since_week ?? null,
+    asOfWeek: cut.as_of_week ?? null,
+    in: Array.isArray(cut.in) ? cut.in : [],
+    out: Array.isArray(cut.out) ? cut.out : [],
+    bubble: Array.isArray(cut.bubble) ? cut.bubble : [],
+  };
+}
+
+/** Whether the final cut moved anybody, as opposed to having been recorded. */
+export function finalCutMoved(entry) {
+  const cut = finalCut(entry);
+  return !!cut && (cut.in.length > 0 || cut.out.length > 0);
+}
+
 /** Playoff weeks newest first, as the results page lists them. */
 export function weeksPlayed(entry) {
   const results = (entry && entry.results) || {};
