@@ -5,6 +5,8 @@ import {
   bubbleTeams,
   fieldMovement,
   hasMovement,
+  finalCut,
+  finalCutMoved,
   playoffStateLabel,
   playoffFieldLabel,
   playoffLadderLabel,
@@ -505,5 +507,69 @@ describe("fieldMovement", () => {
       provisional: { changes: { since_week: 12, in: "nope", out: null } },
     };
     expect(fieldMovement(broken)).toEqual({ sinceWeek: 12, in: [], out: [] });
+  });
+});
+
+describe("finalCut", () => {
+  // The cut that settled the field, which used to leave no record of itself: a
+  // team held fourth place in its league for weeks, lost it between week 14 and
+  // week 15, and the page said nothing at all about it afterwards.
+  const SETTLED = {
+    status: "running",
+    start_week: 15,
+    final_cut: {
+      since_week: 14,
+      as_of_week: 14,
+      in: [{ league: "L1", playerid: "a5", playername: "erik",
+             league_name: "Alpha", qualifying_points: 1260 }],
+      out: [{ league: "L1", playerid: "a4", playername: "dina",
+              league_name: "Alpha", qualifying_points: 1240 }],
+      bubble: [{ league: "L1", playerid: "a4", playername: "dina",
+                 league_name: "Alpha", leagie_position: "5",
+                 qualifying_points: 1240, behind: 20, nearest: true }],
+    },
+  };
+
+  it("names both teams and both weeks", () => {
+    const cut = finalCut(SETTLED);
+    expect(cut.in.map((t) => t.playername)).toEqual(["erik"]);
+    expect(cut.out.map((t) => t.playername)).toEqual(["dina"]);
+    expect(cut.sinceWeek).toBe(14);
+    expect(cut.asOfWeek).toBe(14);
+  });
+
+  it("keeps who just missed", () => {
+    expect(finalCut(SETTLED).bubble[0].behind).toBe(20);
+  });
+
+  it("is null for a playoff that has not been settled", () => {
+    expect(finalCut({ status: "scheduled", provisional: { teams: [] } })).toBeNull();
+    expect(finalCut({})).toBeNull();
+    expect(finalCut(null)).toBeNull();
+  });
+
+  it("tells a recorded cut that moved nobody from no cut at all", () => {
+    // "The same teams are in line as last week" is an answer; a missing record
+    // is not, and the page says something different for each.
+    const still = { ...SETTLED, final_cut: { since_week: 14, as_of_week: 14, in: [], out: [] } };
+    expect(finalCut(still)).not.toBeNull();
+    expect(finalCutMoved(still)).toBe(false);
+    expect(finalCutMoved(SETTLED)).toBe(true);
+    expect(finalCutMoved({})).toBe(false);
+  });
+
+  it("copes with malformed lists and missing weeks", () => {
+    const broken = { final_cut: { in: "nope", out: null, bubble: 7 } };
+    expect(finalCut(broken)).toEqual({
+      sinceWeek: null, asOfWeek: null, in: [], out: [], bubble: [],
+    });
+  });
+
+  it("is not confused with the week-to-week movement", () => {
+    // Different questions: one is "since last week, and it may change again",
+    // the other is final.
+    expect(fieldMovement(SETTLED)).toBeNull();
+    expect(finalCut({ provisional: { changes: { since_week: 12, in: [], out: [] } } }))
+      .toBeNull();
   });
 });
