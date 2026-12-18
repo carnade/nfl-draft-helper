@@ -1133,10 +1133,6 @@ function StartSit({ userName }) {
                   })}
                 </div>
 
-                <p className="ss-modal-note">
-                  This changes your lineups on Sleeper — one request per league, so
-                  a league either takes all of its changes or none of them.
-                </p>
               </>
             )}
 
