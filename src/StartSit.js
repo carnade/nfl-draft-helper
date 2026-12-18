@@ -13,7 +13,13 @@ import {
 } from "./playerForm";
 import { useSleeperAuth } from "./auth";
 import { projectedPoints, hasProjection, fetchWeekProjectionsUrl } from "./leagueScoring";
-import { evaluateLineup, countActionable, benchFrom } from "./startSitModel";
+import {
+  evaluateLineup,
+  countActionable,
+  benchFrom,
+  quickFixes,
+  startersAfterFixes,
+} from "./startSitModel";
 import { fetchMatchups, startersFor } from "./sleeperLineup";
 import { lockedTeamsFor, byeTeamsFor, opponentsFor, nflverseTeam } from "./nflSchedule";
 import PositionPill from "./PositionPill";
@@ -406,6 +412,10 @@ function StartSit({ userName }) {
   const [busyRow, setBusyRow] = useState(null);
   const [pendingSwap, setPendingSwap] = useState(null);
   const [swapError, setSwapError] = useState(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickChecked, setQuickChecked] = useState(() => new Set());
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [quickResults, setQuickResults] = useState(null);
   const [problems, setProblems] = useState([]);
   const projectionsRef = useRef(null);
 
@@ -734,6 +744,126 @@ function StartSit({ userName }) {
     setPendingSwap({ league, row, selectedId: (row.suggestion || options[0]).id });
   };
 
+  // Rebuild a league from what Sleeper says its lineup now is, rather than from
+  // what was sent. Shared by the single swap and the quick fix, because getting
+  // it wrong once has already cost a bug: the response is the whole roster with
+  // no taxi or reserve list, so those have to come from what was loaded or every
+  // taxi and IR player rejoins the bench and becomes suggestable.
+  const applyUpdatedLineup = useCallback((leagueId, updated) => {
+    const confirmedStarters = (updated.starters || []).map(String);
+    setLeagues((prev) =>
+      prev.map((l) => {
+        if (l.id !== leagueId) return l;
+        const benchIds = benchFrom({
+          players: updated.players || l.benchIds,
+          starters: confirmedStarters,
+          reserve: l.reserveIds,
+          taxi: l.taxiIds,
+        });
+        const rows = evaluateLineup({
+          rosterPositions: l.rosterPositions,
+          starters: confirmedStarters,
+          bench: benchIds,
+          playerById: l.playerById,
+        });
+        return {
+          ...l,
+          starterIds: confirmedStarters,
+          benchIds,
+          rows,
+          bench: benchIds
+            .map((id) => l.playerById[id])
+            .filter(Boolean)
+            .sort((a, b) => (b.proj ?? 0) - (a.proj ?? 0)),
+          flagged: countActionable(rows),
+        };
+      })
+    );
+  }, []);
+
+  // Every swap the page is recommending, across all the leagues. Tossups are
+  // not here — see quickFixes().
+  const fixes = useMemo(() => (canEdit ? quickFixes(leagues) : []), [canEdit, leagues]);
+
+  const openQuickFix = () => {
+    setQuickResults(null);
+    // Pre-checked: the list is the page's own advice, so the common case is
+    // open-and-accept and the checkboxes are there to take things out of it.
+    setQuickChecked(new Set(fixes.map((f) => f.key)));
+    setQuickOpen(true);
+  };
+
+  const closeQuickFix = () => {
+    if (quickBusy) return;
+    setQuickOpen(false);
+    setQuickResults(null);
+  };
+
+  const toggleFix = (key) =>
+    setQuickChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  const chosenFixes = fixes.filter((f) => quickChecked.has(f.key));
+
+  const applyQuickFixes = async () => {
+    if (!canEdit || chosenFixes.length === 0) return;
+    setQuickBusy(true);
+
+    // Grouped by league, because a lineup is written whole: all of a league's
+    // changes go in one array and therefore one request. One request per change
+    // would be several writes against a lineup each one moves, and a failure
+    // halfway would leave it in a state nobody chose.
+    const byLeague = new Map();
+    for (const fix of chosenFixes) {
+      if (!byLeague.has(fix.leagueId)) byLeague.set(fix.leagueId, []);
+      byLeague.get(fix.leagueId).push(fix);
+    }
+
+    const done = [];
+    const failed = [];
+    // One league at a time, so a failure can be attributed to the league it
+    // belongs to and the others still go through.
+    for (const [leagueId, leagueFixes] of byLeague) {
+      const league = leagues.find((l) => l.id === leagueId);
+      if (!league || league.rosterId == null) {
+        failed.push({
+          name: league?.name || leagueId,
+          count: leagueFixes.length,
+          error: "Could not tell which roster is yours in this league.",
+        });
+        continue;
+      }
+      try {
+        const updated = await submitLineup({
+          leagueId: league.id,
+          rosterId: league.rosterId,
+          week,
+          starters: startersAfterFixes(league.starterIds, leagueFixes),
+          token: auth.token,
+        });
+        applyUpdatedLineup(league.id, updated);
+        done.push({ name: league.name, count: leagueFixes.length });
+      } catch (err) {
+        failed.push({
+          name: league.name,
+          count: leagueFixes.length,
+          error: /illegal/i.test(err.message)
+            ? "Sleeper would not allow it — a game may have started since this page loaded."
+            : err.message,
+        });
+      }
+    }
+
+    setQuickBusy(false);
+    // Kept on screen rather than closed, so a league that failed is still named
+    // next to the ones that did not.
+    setQuickResults({ done, failed });
+  };
+
   const closeSwap = () => {
     if (busyRow) return;
     setPendingSwap(null);
@@ -767,40 +897,7 @@ function StartSit({ userName }) {
         token: auth.token,
       });
 
-      // Rebuild from what Sleeper says the lineup now is, not from what was sent.
-      const confirmedStarters = updated.starters.map(String);
-      // updated.players is the whole roster and the response carries no taxi or
-      // reserve list, so those have to come from what was loaded. Without them
-      // every taxi and IR player rejoined the bench and became suggestable.
-      const benchIds = benchFrom({
-        players: updated.players || league.benchIds,
-        starters: confirmedStarters,
-        reserve: league.reserveIds,
-        taxi: league.taxiIds,
-      });
-
-      setLeagues((prev) =>
-        prev.map((l) => {
-          if (l.id !== league.id) return l;
-          const rows = evaluateLineup({
-            rosterPositions: l.rosterPositions,
-            starters: confirmedStarters,
-            bench: benchIds,
-            playerById: l.playerById,
-          });
-          return {
-            ...l,
-            starterIds: confirmedStarters,
-            benchIds,
-            rows,
-            bench: benchIds
-              .map((id) => l.playerById[id])
-              .filter(Boolean)
-              .sort((a, b) => (b.proj ?? 0) - (a.proj ?? 0)),
-            flagged: countActionable(rows),
-          };
-        })
-      );
+      applyUpdatedLineup(league.id, updated);
       setPendingSwap(null);
       setSwapError(null);
     } catch (err) {
@@ -868,6 +965,17 @@ function StartSit({ userName }) {
               />
               Only show flagged
             </label>
+            {fixes.length > 0 && (
+              <button
+                type="button"
+                className="ss-quickfix-btn"
+                onClick={openQuickFix}
+                title="Make every recommended change at once"
+              >
+                Quick fix
+                <span className="ss-quickfix-count">{fixes.length}</span>
+              </button>
+            )}
             <button
               type="button"
               className="ss-bulk-btn"
@@ -934,6 +1042,135 @@ function StartSit({ userName }) {
           is an improvement, so a backup Sleeper does not project may be offered — shown
           with a dash instead of a number.
         </p>
+      )}
+      {quickOpen && (
+        <div className="ss-modal-overlay" onClick={closeQuickFix}>
+          <div
+            className="ss-modal ss-quick-modal"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-label="Quick fix"
+          >
+            <div className="ss-quick-head">
+              <h2>Quick fix</h2>
+              <button
+                type="button"
+                className="ss-quick-close"
+                onClick={closeQuickFix}
+                disabled={quickBusy}
+                aria-label="Close"
+                title="Close"
+              >
+                ✕
+              </button>
+            </div>
+
+            {fixes.length === 0 ? (
+              <p className="ss-quick-empty">
+                Nothing left to change — every lineup matches the advice on the page.
+              </p>
+            ) : (
+              <>
+                <div className="ss-quick-sub">
+                  <span>
+                    {chosenFixes.length} of {fixes.length} selected
+                  </span>
+                  {/* With twenty rows, clearing them one at a time is worse than
+                      the problem this button exists to solve. */}
+                  <button
+                    type="button"
+                    className="ss-quick-all"
+                    onClick={() =>
+                      setQuickChecked(
+                        chosenFixes.length === fixes.length
+                          ? new Set()
+                          : new Set(fixes.map((f) => f.key))
+                      )
+                    }
+                    disabled={quickBusy}
+                  >
+                    {chosenFixes.length === fixes.length ? "Select none" : "Select all"}
+                  </button>
+                </div>
+
+                {/* Scrolls, because a manager with a dozen leagues has more of
+                    these than fit on a phone. */}
+                <div className="ss-quick-list">
+                  {fixes.map((fix, i) => {
+                    const newLeague = i === 0 || fixes[i - 1].leagueId !== fix.leagueId;
+                    return (
+                      <React.Fragment key={fix.key}>
+                        {newLeague && (
+                          <div className="ss-quick-league">{fix.leagueName}</div>
+                        )}
+                        <label className="ss-quick-row">
+                          <input
+                            type="checkbox"
+                            checked={quickChecked.has(fix.key)}
+                            onChange={() => toggleFix(fix.key)}
+                            disabled={quickBusy}
+                          />
+                          <span className="ss-quick-slot">{fix.slot}</span>
+                          <span className="ss-quick-swap">
+                            <span className="ss-quick-out">
+                              {fix.out ? fix.out.name : "empty slot"}
+                            </span>
+                            <span className="ss-quick-arrow">→</span>
+                            <span className="ss-quick-in">
+                              {fix.in.name}
+                              <span className="ss-pos"> {fix.in.position}</span>
+                            </span>
+                          </span>
+                          <span className="ss-quick-why">{fix.reason}</span>
+                          <span className="ss-quick-delta">
+                            {fix.delta == null
+                              ? "—"
+                              : `+${fix.delta.toFixed(1)}`}
+                          </span>
+                        </label>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+
+                <p className="ss-modal-note">
+                  This changes your lineups on Sleeper — one request per league, so
+                  a league either takes all of its changes or none of them.
+                </p>
+              </>
+            )}
+
+            {quickResults && (
+              <div className="ss-quick-results">
+                {quickResults.done.map((r) => (
+                  <p key={r.name} className="ss-quick-ok">
+                    {r.name}: {r.count} change{r.count === 1 ? "" : "s"} made.
+                  </p>
+                ))}
+                {quickResults.failed.map((r) => (
+                  <p key={r.name} className="ss-modal-error">
+                    {r.name}: {r.error}
+                  </p>
+                ))}
+              </div>
+            )}
+
+            {fixes.length > 0 && (
+              <div className="ss-modal-buttons">
+                <button
+                  type="button"
+                  className="ss-modal-confirm"
+                  onClick={applyQuickFixes}
+                  disabled={quickBusy || chosenFixes.length === 0}
+                >
+                  {quickBusy
+                    ? "Changing…"
+                    : `Change${chosenFixes.length ? ` (${chosenFixes.length})` : ""}`}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
       {pendingSwap && (
         <div className="ss-modal-overlay" onClick={closeSwap}>

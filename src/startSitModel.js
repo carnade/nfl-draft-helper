@@ -282,3 +282,65 @@ export function evaluateLineup({ rosterPositions, starters, bench, playerById })
 export function countActionable(rows = []) {
   return rows.filter((r) => r.verdict === "sit").length;
 }
+
+/**
+ * Every swap the page is actually recommending, across all the leagues.
+ *
+ * "Recommending" is narrower than countActionable(): that counts rows worth
+ * looking at, which includes a benched starter with nobody to replace them.
+ * Those cannot be fixed by pressing a button, so they are not offered as if
+ * they could be.
+ *
+ * Tossups are left out deliberately. A gap under SWAP_THRESHOLD sits inside the
+ * projection's own error, so applying those in bulk would be making up a dozen
+ * decisions the page has said it cannot make.
+ *
+ * One player is only ever suggested for one slot — see assignCandidates — so
+ * every fix for a league can be applied at once without two of them wanting the
+ * same bench player.
+ */
+export function quickFixes(leagues = []) {
+  const fixes = [];
+  for (const league of leagues || []) {
+    // No roster means no lineup to write to.
+    if (!league || league.rosterId == null) continue;
+    for (const row of league.rows || []) {
+      if (row.verdict !== "sit") continue;
+      const incoming = row.suggestion;
+      if (!incoming) continue;
+      // The same three locks the per-row button checks. A game that has started
+      // cannot be changed, and Sleeper would refuse the whole lineup — taking
+      // the league's other fixes down with it.
+      if (row.locked || row.starter?.locked || incoming.locked) continue;
+      fixes.push({
+        key: `${league.id}:${row.index}`,
+        leagueId: league.id,
+        leagueName: league.name,
+        index: row.index,
+        slot: row.slot,
+        reason: row.reason,
+        out: row.starter || null,
+        in: incoming,
+        delta: row.delta ?? null,
+      });
+    }
+  }
+  return fixes;
+}
+
+/**
+ * The starters array a league would have after these fixes, without mutating it.
+ *
+ * All of a league's fixes go in one array and therefore one request. Sending
+ * them one at a time would be several writes against a lineup each one changes,
+ * and a failure halfway would leave the lineup in a state nobody chose.
+ */
+export function startersAfterFixes(starterIds = [], fixes = []) {
+  const next = [...starterIds];
+  for (const fix of fixes || []) {
+    if (!fix || !fix.in) continue;
+    if (fix.index < 0 || fix.index >= next.length) continue;
+    next[fix.index] = fix.in.id;
+  }
+  return next;
+}
