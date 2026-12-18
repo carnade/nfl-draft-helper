@@ -5,6 +5,9 @@ import {
   hardFlag,
   evaluateLineup,
   countActionable,
+  quickFixes,
+  groupFixesByLeague,
+  startersAfterFixes,
   SWAP_THRESHOLD,
 } from "./startSitModel";
 
@@ -459,5 +462,208 @@ describe("evaluateLineup", () => {
       ),
     });
     expect(countActionable(rows)).toBe(1);
+  });
+});
+
+describe("quickFixes", () => {
+  // A league as the page holds it, with its rows already evaluated.
+  function league(id, { rosterId = 1, rosterPositions, starters, bench, playerById }) {
+    return {
+      id,
+      name: `League ${id}`,
+      rosterId,
+      starterIds: starters,
+      rows: evaluateLineup({ rosterPositions, starters, bench, playerById }),
+    };
+  }
+
+  const TWO_UPGRADES = () => {
+    const players = index(
+      player("startRB", { proj: 6 }),
+      wr("startWR", { proj: 5 }),
+      player("benchRB", { proj: 14 }),
+      wr("benchWR", { proj: 12 })
+    );
+    return league("L1", {
+      rosterPositions: ["RB", "WR", "BN", "BN"],
+      starters: ["startRB", "startWR"],
+      bench: ["benchRB", "benchWR"],
+      playerById: players,
+    });
+  };
+
+  it("collects every swap the page recommends", () => {
+    const fixes = quickFixes([TWO_UPGRADES()]);
+    expect(fixes.map((f) => [f.slot, f.out.id, f.in.id])).toEqual([
+      ["RB", "startRB", "benchRB"],
+      ["WR", "startWR", "benchWR"],
+    ]);
+    expect(fixes[0].delta).toBeCloseTo(8);
+    expect(fixes[0].leagueName).toBe("League L1");
+    expect(fixes[0].key).toBe("L1:0");
+  });
+
+  it("leaves tossups alone", () => {
+    // Half a point of gain is inside the projection's own error, which is the
+    // whole reason the page calls it a tossup. Applying a dozen of those in
+    // bulk would be inventing decisions it has said it cannot make.
+    const players = index(player("starter", { proj: 10 }), player("benchy", { proj: 10.5 }));
+    const only = league("L1", {
+      rosterPositions: ["RB", "BN"],
+      starters: ["starter"],
+      bench: ["benchy"],
+      playerById: players,
+    });
+    expect(only.rows[0].verdict).toBe("tossup");
+    expect(quickFixes([only])).toEqual([]);
+  });
+
+  it("leaves a started player out, whichever side is locked", () => {
+    const cases = [
+      { starter: { locked: true }, bench: {} },
+      { starter: {}, bench: { locked: true } },
+    ];
+    cases.forEach(({ starter, bench }) => {
+      const players = index(
+        player("starter", { proj: 4, ...starter }),
+        player("benchy", { proj: 15, ...bench })
+      );
+      const one = league("L1", {
+        rosterPositions: ["RB", "BN"],
+        starters: ["starter"],
+        bench: ["benchy"],
+        playerById: players,
+      });
+      expect(quickFixes([one])).toEqual([]);
+    });
+  });
+
+  it("skips a flagged starter with nobody to replace them", () => {
+    // Worth looking at, so countActionable counts it — but there is nothing a
+    // button could do, and offering it would promise a fix that cannot happen.
+    const players = index(player("hurt", { status: "Out" }));
+    const stuck = league("L1", {
+      rosterPositions: ["RB", "BN"],
+      starters: ["hurt"],
+      bench: [],
+      playerById: players,
+    });
+    expect(countActionable(stuck.rows)).toBe(1);
+    expect(quickFixes([stuck])).toEqual([]);
+  });
+
+  it("gathers fixes from every league, named", () => {
+    const a = TWO_UPGRADES();
+    const b = { ...TWO_UPGRADES(), id: "L2", name: "League L2" };
+    const fixes = quickFixes([a, b]);
+    expect(fixes).toHaveLength(4);
+    expect(new Set(fixes.map((f) => f.leagueId))).toEqual(new Set(["L1", "L2"]));
+    // Keys stay unique across leagues, since they are what the checkboxes use.
+    expect(new Set(fixes.map((f) => f.key)).size).toBe(4);
+  });
+
+  it("ignores a league with no roster to write to", () => {
+    expect(quickFixes([{ ...TWO_UPGRADES(), rosterId: null }])).toEqual([]);
+  });
+
+  it("never wants the same bench player twice in a league", () => {
+    // What makes applying a whole league at once safe: one bench player is only
+    // ever suggested for one slot.
+    const players = index(
+      player("startRB1", { proj: 3 }),
+      player("startRB2", { proj: 4 }),
+      player("onlyGood", { proj: 18 })
+    );
+    const contested = league("L1", {
+      rosterPositions: ["RB", "RB", "BN"],
+      starters: ["startRB1", "startRB2"],
+      bench: ["onlyGood"],
+      playerById: players,
+    });
+    const fixes = quickFixes([contested]);
+    expect(fixes).toHaveLength(1);
+    expect(fixes[0].in.id).toBe("onlyGood");
+  });
+
+  it("is empty for nothing", () => {
+    expect(quickFixes()).toEqual([]);
+    expect(quickFixes([])).toEqual([]);
+    expect(quickFixes([null])).toEqual([]);
+  });
+});
+
+describe("startersAfterFixes", () => {
+  const fix = (index, id) => ({ index, in: { id } });
+
+  it("applies several fixes to one array", () => {
+    // One array, therefore one request: sending them one at a time would be
+    // several writes against a lineup each one changes.
+    expect(startersAfterFixes(["a", "b", "c"], [fix(0, "x"), fix(2, "z")]))
+      .toEqual(["x", "b", "z"]);
+  });
+
+  it("does not touch the array it was given", () => {
+    const before = ["a", "b"];
+    startersAfterFixes(before, [fix(0, "x")]);
+    expect(before).toEqual(["a", "b"]);
+  });
+
+  it("ignores an index the lineup does not have", () => {
+    expect(startersAfterFixes(["a"], [fix(7, "x"), fix(-1, "y")])).toEqual(["a"]);
+  });
+
+  it("copes with nothing to apply", () => {
+    expect(startersAfterFixes(["a"], [])).toEqual(["a"]);
+    expect(startersAfterFixes(["a"])).toEqual(["a"]);
+    expect(startersAfterFixes()).toEqual([]);
+  });
+});
+
+describe("groupFixesByLeague", () => {
+  const fix = (leagueId, index) => ({
+    key: `${leagueId}:${index}`,
+    leagueId,
+    leagueName: `League ${leagueId}`,
+    index,
+  });
+
+  it("keeps each league's fixes together, in the order they arrived", () => {
+    const groups = groupFixesByLeague([
+      fix("L1", 0), fix("L2", 3), fix("L1", 5), fix("L2", 1),
+    ]);
+    expect(groups.map((g) => g.leagueId)).toEqual(["L1", "L2"]);
+    expect(groups[0].fixes.map((f) => f.index)).toEqual([0, 5]);
+    expect(groups[1].fixes.map((f) => f.index)).toEqual([3, 1]);
+  });
+
+  it("carries the league name through for the heading", () => {
+    expect(groupFixesByLeague([fix("L1", 0)])[0].leagueName).toBe("League L1");
+  });
+
+  it("is one group per league, however many fixes", () => {
+    const groups = groupFixesByLeague([fix("L1", 0), fix("L1", 1), fix("L1", 2)]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].fixes).toHaveLength(3);
+  });
+
+  it("is empty for nothing", () => {
+    expect(groupFixesByLeague()).toEqual([]);
+    expect(groupFixesByLeague([])).toEqual([]);
+    expect(groupFixesByLeague([null])).toEqual([]);
+  });
+
+  it("groups a real selection the same way both of its callers need", () => {
+    // The dialog draws these groups and applying them builds one request per
+    // group. Two groupings that disagreed about which league a fix is in would
+    // be a way for a tick to apply somewhere it was not shown.
+    const all = [fix("L1", 0), fix("L2", 1), fix("L1", 2)];
+    const ticked = all.filter((f) => f.key !== "L1:2");
+    const drawn = groupFixesByLeague(all);
+    const applied = groupFixesByLeague(ticked);
+
+    expect(drawn.map((g) => g.leagueId)).toEqual(["L1", "L2"]);
+    expect(applied.map((g) => g.leagueId)).toEqual(["L1", "L2"]);
+    // The untouched row stays out of the request its league does send.
+    expect(applied[0].fixes.map((f) => f.key)).toEqual(["L1:0"]);
   });
 });
