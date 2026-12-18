@@ -24,7 +24,7 @@ import {
 import { fetchMatchups, startersFor } from "./sleeperLineup";
 import { lockedTeamsFor, byeTeamsFor, opponentsFor, nflverseTeam } from "./nflSchedule";
 import PositionPill from "./PositionPill";
-import { positionKey } from "./positionColors";
+import { positionKey, positionFill } from "./positionColors";
 import { loadHiddenLeagues, visibleLeagues, useHiddenLeagues } from "./leagueVisibility";
 
 const SEASON = 2026;
@@ -1131,12 +1131,28 @@ function StartSit({ userName }) {
                           </span>
                         </label>
                         {group.fixes.map((fix) => (
-                        <label className="ss-quick-row" key={fix.key}>
+                        <label
+                          className="ss-quick-row"
+                          key={fix.key}
+                          // The indent guide doubles as the position cue, so the
+                          // colour is still there when a row is unticked —
+                          // accent-color only paints a checkbox that is on, and
+                          // scanning matters most while things are being taken
+                          // out of the list.
+                          style={{ "--ss-pos": positionFill(fix.in.position) }}
+                        >
                           <input
                             type="checkbox"
                             checked={quickChecked.has(fix.key)}
                             onChange={() => toggleFix(fix.key)}
                             disabled={quickBusy}
+                            // Tinted by the position of the player coming in,
+                            // from the same tokens the pills use — so a list of
+                            // a dozen changes can be scanned for "which of these
+                            // are my receivers" without reading any of it. The
+                            // player's own position rather than the slot's: a
+                            // FLEX says nothing about who is going into it.
+                            style={{ accentColor: positionFill(fix.in.position) }}
                           />
                           <span className="ss-quick-slot">{fix.slot}</span>
                           <span className="ss-quick-swap">
