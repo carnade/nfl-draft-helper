@@ -6,6 +6,7 @@ import {
   positionClass,
   positionFill,
   positionLabel,
+  shortSlotLabel,
   compositeSlot,
   compositeGradient,
   positionsForSlot,
@@ -115,6 +116,47 @@ describe("positionLabel", () => {
     expect(positionLabel("QB")).toBe("QB");
     expect(positionLabel("")).toBe("");
     expect(positionLabel(null)).toBe("");
+  });
+});
+
+describe("shortSlotLabel", () => {
+  // The Quick fix list has 44px for this, where SUPER_FLEX needed about twice
+  // that and ran into the name beside it.
+  it("shortens the flex slots to the names the pills already use", () => {
+    expect(shortSlotLabel("SUPER_FLEX")).toBe("SFLX");
+    expect(shortSlotLabel("FLEX")).toBe("FLX");
+    expect(shortSlotLabel("REC_FLEX")).toBe("RFX");
+    expect(shortSlotLabel("WRRB_FLEX")).toBe("WRB");
+  });
+
+  it("takes the same answer whichever name the slot arrived under", () => {
+    // Sleeper writes SUPER_FLEX, the DFS roster writes SF, and both are the
+    // same slot. Without the alias table this would read "SF" in one league
+    // and "SFLX" in the next.
+    expect(shortSlotLabel("SF")).toBe("SFLX");
+    expect(shortSlotLabel("SUPERFLEX")).toBe("SFLX");
+    expect(shortSlotLabel("FLX")).toBe("FLX");
+    expect(shortSlotLabel("super_flex")).toBe("SFLX");
+  });
+
+  it("leaves a plain slot to positionLabel", () => {
+    expect(shortSlotLabel("QB")).toBe("QB");
+    expect(shortSlotLabel("RB1")).toBe("RB");
+    expect(shortSlotLabel("WR3")).toBe("WR");
+    expect(shortSlotLabel("DEF")).toBe("DEF");
+  });
+
+  it("invents no second spelling for a composite", () => {
+    // Whatever COMPOSITE_SLOTS says is what this says, so the pill and the
+    // text can never disagree about what a slot is called.
+    Object.entries(COMPOSITE_SLOTS).forEach(([slot, { label }]) => {
+      expect(shortSlotLabel(slot)).toBe(label);
+    });
+  });
+
+  it("is empty for nothing", () => {
+    expect(shortSlotLabel(null)).toBe("");
+    expect(shortSlotLabel("")).toBe("");
   });
 });
 

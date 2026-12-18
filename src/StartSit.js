@@ -24,7 +24,7 @@ import {
 import { fetchMatchups, startersFor } from "./sleeperLineup";
 import { lockedTeamsFor, byeTeamsFor, opponentsFor, nflverseTeam } from "./nflSchedule";
 import PositionPill from "./PositionPill";
-import { positionKey, positionFill } from "./positionColors";
+import { positionKey, positionFill, shortSlotLabel } from "./positionColors";
 import { loadHiddenLeagues, visibleLeagues, useHiddenLeagues } from "./leagueVisibility";
 
 const SEASON = 2026;
@@ -1154,7 +1154,9 @@ function StartSit({ userName }) {
                             // FLEX says nothing about who is going into it.
                             style={{ accentColor: positionFill(fix.in.position) }}
                           />
-                          <span className="ss-quick-slot">{fix.slot}</span>
+                          <span className="ss-quick-slot" title={fix.slot}>
+                            {shortSlotLabel(fix.slot)}
+                          </span>
                           <span className="ss-quick-swap">
                             <span className="ss-quick-out">
                               {fix.out ? fix.out.name : "empty slot"}

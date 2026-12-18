@@ -80,6 +80,18 @@ export function positionLabel(slot) {
 }
 
 /**
+ * The shortest honest name for a slot, for somewhere with no room for a pill.
+ *
+ * A composite slot takes the label COMPOSITE_SLOTS already gives it — FLEX is
+ * FLX and SUPER_FLEX is SFLX — rather than a second set of abbreviations
+ * invented next to the first. Everything else is positionLabel's answer, so
+ * RB1 is still RB and an unknown string still comes back unchanged.
+ */
+export function shortSlotLabel(slot) {
+  return compositeSlot(slot)?.label || positionLabel(slot);
+}
+
+/**
  * The slots that hold more than one position, and how to draw them.
  *
  * Sleeper shows these as a split icon rather than a word, which is worth
