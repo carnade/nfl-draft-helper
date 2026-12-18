@@ -329,6 +329,30 @@ export function quickFixes(leagues = []) {
 }
 
 /**
+ * The same fixes, grouped by the league they belong to, in the order they came.
+ *
+ * Used twice and deliberately one function: the dialog groups them to draw a
+ * heading and a per-league checkbox, and applying them groups them to build one
+ * request per league. Two groupings that could disagree about which league a fix
+ * is in would be a way for a tick to apply somewhere it was not shown.
+ */
+export function groupFixesByLeague(fixes = []) {
+  const groups = [];
+  const byId = new Map();
+  for (const fix of fixes || []) {
+    if (!fix) continue;
+    let group = byId.get(fix.leagueId);
+    if (!group) {
+      group = { leagueId: fix.leagueId, leagueName: fix.leagueName, fixes: [] };
+      byId.set(fix.leagueId, group);
+      groups.push(group);
+    }
+    group.fixes.push(fix);
+  }
+  return groups;
+}
+
+/**
  * The starters array a league would have after these fixes, without mutating it.
  *
  * All of a league's fixes go in one array and therefore one request. Sending

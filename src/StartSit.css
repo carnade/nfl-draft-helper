@@ -669,9 +669,14 @@ body.light .ss-modal-overlay {
   border-radius: var(--radius, 6px);
 }
 
+/* Its own checkbox, so a whole league goes in or out in one click. Sticky, so
+   the league a row belongs to is still named while its rows scroll past. */
 .ss-quick-league {
   position: sticky;
   top: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 6px 10px;
   font-size: 0.72rem;
   font-weight: 600;
@@ -680,6 +685,30 @@ body.light .ss-modal-overlay {
   color: hsl(var(--muted-foreground));
   background: hsl(var(--card));
   border-bottom: 1px solid hsl(var(--border));
+  cursor: pointer;
+  z-index: 1;
+}
+
+.ss-quick-league:hover {
+  color: hsl(var(--foreground));
+}
+
+.ss-quick-league input {
+  cursor: pointer;
+}
+
+.ss-quick-league-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ss-quick-league-count {
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .ss-quick-row {

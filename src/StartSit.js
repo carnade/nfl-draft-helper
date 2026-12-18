@@ -18,6 +18,7 @@ import {
   countActionable,
   benchFrom,
   quickFixes,
+  groupFixesByLeague,
   startersAfterFixes,
 } from "./startSitModel";
 import { fetchMatchups, startersFor } from "./sleeperLineup";
@@ -807,6 +808,18 @@ function StartSit({ userName }) {
       return next;
     });
 
+  // A league's own checkbox. Whole league off when all of it is on, otherwise
+  // whole league on — which is what the half-ticked state in between invites.
+  const toggleLeagueFixes = (group) =>
+    setQuickChecked((prev) => {
+      const next = new Set(prev);
+      const allOn = group.fixes.every((f) => next.has(f.key));
+      group.fixes.forEach((f) => (allOn ? next.delete(f.key) : next.add(f.key)));
+      return next;
+    });
+
+  const fixGroups = useMemo(() => groupFixesByLeague(fixes), [fixes]);
+
   const chosenFixes = fixes.filter((f) => quickChecked.has(f.key));
 
   const applyQuickFixes = async () => {
@@ -814,20 +827,16 @@ function StartSit({ userName }) {
     setQuickBusy(true);
 
     // Grouped by league, because a lineup is written whole: all of a league's
-    // changes go in one array and therefore one request. One request per change
-    // would be several writes against a lineup each one moves, and a failure
-    // halfway would leave it in a state nobody chose.
-    const byLeague = new Map();
-    for (const fix of chosenFixes) {
-      if (!byLeague.has(fix.leagueId)) byLeague.set(fix.leagueId, []);
-      byLeague.get(fix.leagueId).push(fix);
-    }
-
+    // chosen changes go in one array and therefore one request. One request per
+    // change would be several writes against a lineup each one moves, and a
+    // failure halfway would leave it in a state nobody chose. The same grouping
+    // the dialog draws, so a tick cannot apply to a league it was not shown
+    // under.
     const done = [];
     const failed = [];
     // One league at a time, so a failure can be attributed to the league it
     // belongs to and the others still go through.
-    for (const [leagueId, leagueFixes] of byLeague) {
+    for (const { leagueId, fixes: leagueFixes } of groupFixesByLeague(chosenFixes)) {
       const league = leagues.find((l) => l.id === leagueId);
       if (!league || league.rosterId == null) {
         failed.push({
@@ -1096,14 +1105,33 @@ function StartSit({ userName }) {
                 {/* Scrolls, because a manager with a dozen leagues has more of
                     these than fit on a phone. */}
                 <div className="ss-quick-list">
-                  {fixes.map((fix, i) => {
-                    const newLeague = i === 0 || fixes[i - 1].leagueId !== fix.leagueId;
+                  {fixGroups.map((group) => {
+                    const chosenHere = group.fixes.filter((f) =>
+                      quickChecked.has(f.key)
+                    ).length;
+                    const allHere = chosenHere === group.fixes.length;
                     return (
-                      <React.Fragment key={fix.key}>
-                        {newLeague && (
-                          <div className="ss-quick-league">{fix.leagueName}</div>
-                        )}
-                        <label className="ss-quick-row">
+                      <React.Fragment key={group.leagueId}>
+                        <label className="ss-quick-league">
+                          <input
+                            type="checkbox"
+                            checked={allHere}
+                            // Half-ticked when part of the league is selected.
+                            // Only settable from script, so it goes on through a
+                            // ref rather than as a prop.
+                            ref={(el) => {
+                              if (el) el.indeterminate = chosenHere > 0 && !allHere;
+                            }}
+                            onChange={() => toggleLeagueFixes(group)}
+                            disabled={quickBusy}
+                          />
+                          <span className="ss-quick-league-name">{group.leagueName}</span>
+                          <span className="ss-quick-league-count">
+                            {chosenHere}/{group.fixes.length}
+                          </span>
+                        </label>
+                        {group.fixes.map((fix) => (
+                        <label className="ss-quick-row" key={fix.key}>
                           <input
                             type="checkbox"
                             checked={quickChecked.has(fix.key)}
@@ -1128,6 +1156,7 @@ function StartSit({ userName }) {
                               : `+${fix.delta.toFixed(1)}`}
                           </span>
                         </label>
+                        ))}
                       </React.Fragment>
                     );
                   })}

@@ -6,6 +6,7 @@ import {
   evaluateLineup,
   countActionable,
   quickFixes,
+  groupFixesByLeague,
   startersAfterFixes,
   SWAP_THRESHOLD,
 } from "./startSitModel";
@@ -615,5 +616,54 @@ describe("startersAfterFixes", () => {
     expect(startersAfterFixes(["a"], [])).toEqual(["a"]);
     expect(startersAfterFixes(["a"])).toEqual(["a"]);
     expect(startersAfterFixes()).toEqual([]);
+  });
+});
+
+describe("groupFixesByLeague", () => {
+  const fix = (leagueId, index) => ({
+    key: `${leagueId}:${index}`,
+    leagueId,
+    leagueName: `League ${leagueId}`,
+    index,
+  });
+
+  it("keeps each league's fixes together, in the order they arrived", () => {
+    const groups = groupFixesByLeague([
+      fix("L1", 0), fix("L2", 3), fix("L1", 5), fix("L2", 1),
+    ]);
+    expect(groups.map((g) => g.leagueId)).toEqual(["L1", "L2"]);
+    expect(groups[0].fixes.map((f) => f.index)).toEqual([0, 5]);
+    expect(groups[1].fixes.map((f) => f.index)).toEqual([3, 1]);
+  });
+
+  it("carries the league name through for the heading", () => {
+    expect(groupFixesByLeague([fix("L1", 0)])[0].leagueName).toBe("League L1");
+  });
+
+  it("is one group per league, however many fixes", () => {
+    const groups = groupFixesByLeague([fix("L1", 0), fix("L1", 1), fix("L1", 2)]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].fixes).toHaveLength(3);
+  });
+
+  it("is empty for nothing", () => {
+    expect(groupFixesByLeague()).toEqual([]);
+    expect(groupFixesByLeague([])).toEqual([]);
+    expect(groupFixesByLeague([null])).toEqual([]);
+  });
+
+  it("groups a real selection the same way both of its callers need", () => {
+    // The dialog draws these groups and applying them builds one request per
+    // group. Two groupings that disagreed about which league a fix is in would
+    // be a way for a tick to apply somewhere it was not shown.
+    const all = [fix("L1", 0), fix("L2", 1), fix("L1", 2)];
+    const ticked = all.filter((f) => f.key !== "L1:2");
+    const drawn = groupFixesByLeague(all);
+    const applied = groupFixesByLeague(ticked);
+
+    expect(drawn.map((g) => g.leagueId)).toEqual(["L1", "L2"]);
+    expect(applied.map((g) => g.leagueId)).toEqual(["L1", "L2"]);
+    // The untouched row stays out of the request its league does send.
+    expect(applied[0].fixes.map((f) => f.key)).toEqual(["L1:0"]);
   });
 });
