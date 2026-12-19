@@ -117,25 +117,83 @@ export function bracketStatus({ winners, losers, rosterId, week, playoffWeekStar
   };
 }
 
-/**
- * Whether this team made its league's playoffs.
- *
- * The championship bracket and still in it. A team knocked out in round 1 did
- * make the playoffs, but by round 2 it has no more at stake than a consolation
- * team does, and the filter exists to find the leagues that still matter.
- */
-export function stillInPlayoffs(status) {
-  return !!status && status.bracket === "championship" && status.state !== "out";
+/** What this bracket is called. */
+function bracketName(bracket) {
+  return bracket === "championship" ? "Championship" : "Consolation";
 }
 
 /** A short label for the card: "Championship · round 2", "Final", and so on. */
 export function bracketLabel(status) {
   if (!status) return null;
-  const where = status.bracket === "championship" ? "Championship" : "Consolation";
+  const where = bracketName(status.bracket);
+  // A team knocked out is still in the bracket it was knocked out of, and
+  // saying only "Championship · round 2" would read as though it were playing.
+  if (status.state === "out") return `${where} · knocked out`;
   if (status.placementName) {
     // "Championship · final" is worth saying in full; the bracket is the half
     // that says whether it is the trophy or the wooden spoon.
     return `${where} · ${status.placementName}`;
   }
   return `${where} · round ${status.round}`;
+}
+
+// A card with something to play for comes before one without. Within a bracket
+// only — the brackets themselves are ordered by the sections.
+const STATE_ORDER = { playing: 0, bye: 1, out: 2 };
+
+/**
+ * The page's sections, in the order they should be read.
+ *
+ * Four of them during the playoffs — Dynasty and Redraft, championship before
+ * consolation — because a filter hides leagues where an order merely ranks them,
+ * and the leagues that still matter want to be where the eye already is. The
+ * rest of the season it is the two it has always been.
+ *
+ * A league with no bracket at all keeps the plain heading and goes last: it is
+ * neither in a championship nor out of one, and inventing a bracket for it
+ * would be a worse answer than leaving it where it was.
+ *
+ * `typeOf` reads the Dynasty/Redraft split off an entry, and `statusOf` its
+ * bracket standing, so this stays pure and the component keeps its own shapes.
+ */
+export function gamedaySections(entries = [], { typeOf, statusOf } = {}) {
+  const type = typeOf || ((entry) => entry.leagueType);
+  const status = statusOf || ((entry) => entry.playoff);
+  const rows = Array.isArray(entries) ? entries : [];
+
+  const pick = (leagueType, bracket) =>
+    rows
+      .filter((entry) => type(entry) === leagueType)
+      .filter((entry) => {
+        const where = status(entry);
+        return bracket ? where?.bracket === bracket : !where;
+      })
+      .sort(
+        (a, b) =>
+          (STATE_ORDER[status(a)?.state] ?? 0) - (STATE_ORDER[status(b)?.state] ?? 0)
+      );
+
+  const wanted = rows.some((entry) => status(entry))
+    ? [
+        ["Dynasty", "championship"],
+        ["Redraft", "championship"],
+        ["Dynasty", "consolation"],
+        ["Redraft", "consolation"],
+        // Anything with no bracket, under the heading it has always had.
+        ["Dynasty", null],
+        ["Redraft", null],
+      ]
+    : [
+        ["Dynasty", null],
+        ["Redraft", null],
+      ];
+
+  return wanted
+    .map(([leagueType, bracket]) => ({
+      key: `${leagueType}-${bracket || "none"}`,
+      title: bracket ? `${leagueType} · ${bracketName(bracket)}` : leagueType,
+      items: pick(leagueType, bracket),
+    }))
+    // An empty heading is worse than no heading.
+    .filter((section) => section.items.length > 0);
 }

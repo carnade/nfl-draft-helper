@@ -13,7 +13,7 @@ import {
 import {
   bracketStatus,
   bracketLabel,
-  stillInPlayoffs,
+  gamedaySections,
   playoffRound,
 } from "./playoffBracket";
 import {
@@ -367,7 +367,6 @@ export default function Gameday() {
   const [error, setError] = useState(null);
   const [matchups, setMatchups] = useState([]);
   const [view, setView] = useState("cards");
-  const [playoffsOnly, setPlayoffsOnly] = useState(false);
   const [updatedAt, setUpdatedAt] = useState(null);
   // Worth saying out loud now that it is not always the week you would assume:
   // on a Tuesday this is the week that just finished.
@@ -897,15 +896,10 @@ export default function Gameday() {
     );
   }
 
-  // Only worth offering in a week where some league is actually in its playoffs
-  // — the rest of the season it would be a checkbox that does nothing.
-  const anyPlayoffs = matchups.some((m) => m.playoff);
-  const shown = playoffsOnly
-    ? matchups.filter((m) => stillInPlayoffs(m.playoff))
-    : matchups;
-
-  const dynasty = shown.filter((m) => m.leagueType === "Dynasty");
-  const redraft = shown.filter((m) => m.leagueType === "Redraft");
+  // Dynasty and Redraft, split again by bracket once the playoffs are on and
+  // ordered championship first. Nothing is hidden — the leagues that still have
+  // something at stake are simply where the eye already is.
+  const sections = gamedaySections(matchups);
 
   const validMatchups = matchups.filter(
     (m) => m.matchup !== null && m.matchup?.predictedWin !== null
@@ -1452,19 +1446,6 @@ export default function Gameday() {
             />
             Auto-refresh
           </label>
-          {anyPlayoffs && (
-            <label
-              className="gameday-live-toggle"
-              title="Only the leagues where you are still in the championship bracket. A team knocked out of it has no more at stake than one in the consolation bracket."
-            >
-              <input
-                type="checkbox"
-                checked={playoffsOnly}
-                onChange={(e) => setPlayoffsOnly(e.target.checked)}
-              />
-              Playoffs only
-            </label>
-          )}
           <button
             className={`gameday-pill${view === "cards" ? " active" : ""}`}
             onClick={() => setView("cards")}
@@ -1491,26 +1472,17 @@ export default function Gameday() {
 
       {!loading && view === "season" && renderSeason()}
 
-      {!loading && view !== "season" && playoffsOnly && shown.length === 0 && (
-        <div className="gameday-no-matchup gameday-filtered-out">
-          No leagues left — you are not in a championship bracket this week.
-        </div>
-      )}
-
       {!loading && view !== "season" && (
         <>
-          {dynasty.length > 0 && (
-            <div className="gameday-section">
-              <h3 className="gameday-section-title">Dynasty</h3>
-              {view === "cards" ? renderCards(dynasty) : renderList(dynasty)}
+          {sections.map((section) => (
+            <div className="gameday-section" key={section.key}>
+              <h3 className="gameday-section-title">
+                {section.title}
+                <span className="gameday-section-count">{section.items.length}</span>
+              </h3>
+              {view === "cards" ? renderCards(section.items) : renderList(section.items)}
             </div>
-          )}
-          {redraft.length > 0 && (
-            <div className="gameday-section">
-              <h3 className="gameday-section-title">Redraft</h3>
-              {view === "cards" ? renderCards(redraft) : renderList(redraft)}
-            </div>
-          )}
+          ))}
         </>
       )}
     </div>
