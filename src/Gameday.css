@@ -772,3 +772,50 @@ body.dark .pct-as-wash .pct-gold {
   text-transform: none;
   letter-spacing: 0;
 }
+
+/* ── PLAYOFF BRACKET ──
+   Which bracket a team is in, which round, and what is at stake. Sleeper
+   publishes two brackets per league and the card knew about neither, so a
+   first-round bye in the championship looked exactly like being out of it. */
+.gd-bracket {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: -2px 0 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.gd-bracket-championship {
+  color: hsl(45 85% 45%);
+}
+
+.gd-bracket-consolation {
+  color: hsl(var(--muted-foreground));
+}
+
+.gd-bracket-wait {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: hsl(var(--muted-foreground));
+}
+
+/* The list row has no room for a phrase, so the bracket is one letter with the
+   full label on hover — capital for the championship, lower case for the
+   consolation, which reads as the smaller thing it is. */
+.gd-bracket-dot {
+  margin-left: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: hsl(var(--muted) / 0.6);
+}
+
+.gameday-filtered-out {
+  padding: 1.25rem;
+  text-align: center;
+}

@@ -1,0 +1,233 @@
+import {
+  playoffRound,
+  inBracket,
+  placementName,
+  bracketStatus,
+  stillInPlayoffs,
+  bracketLabel,
+} from "./playoffBracket";
+
+// The real brackets, read from Sleeper on 2026-12-19.
+//
+// Swedish Dynasty Super League: twelve teams, six in the playoffs, and all
+// twelve bracketed — six in the championship and six in the consolation. The
+// playoffs start in week 15, so week 15 is round 1.
+//
+// carnade is roster 7 and is named in round 2 of the championship, which is a
+// first-round bye. Rosters 1 and 7 hold the championship byes; 4 and 11 the
+// consolation ones. That is the whole of the four unpaired rosters the matchups
+// endpoint showed that week — nobody was eliminated.
+
+const WINNERS = [
+  { m: 1, r: 1, l: null, w: null, t1: 3, t2: 10 },
+  { m: 2, r: 1, l: null, w: null, t1: 9, t2: 12 },
+  { m: 3, r: 2, l: null, w: null, t1: 7, t2: null, t2_from: { w: 1 } },
+  { m: 4, r: 2, l: null, w: null, t1: 1, t2: null, t2_from: { w: 2 } },
+  { p: 5, m: 5, r: 2, l: null, w: null, t1: null, t2: null, t1_from: { l: 1 }, t2_from: { l: 2 } },
+  { p: 1, m: 6, r: 3, l: null, w: null, t1: null, t2: null, t1_from: { w: 3 }, t2_from: { w: 4 } },
+  { p: 3, m: 7, r: 3, l: null, w: null, t1: null, t2: null, t1_from: { l: 3 }, t2_from: { l: 4 } },
+];
+
+const LOSERS = [
+  { m: 1, r: 1, l: null, w: null, t1: 2, t2: 5 },
+  { m: 2, r: 1, l: null, w: null, t1: 8, t2: 6 },
+  { m: 3, r: 2, l: null, w: null, t1: 4, t2: null, t2_from: { w: 1 } },
+  { m: 4, r: 2, l: null, w: null, t1: 11, t2: null, t2_from: { w: 2 } },
+  { p: 5, m: 5, r: 2, l: null, w: null, t1: null, t2: null, t1_from: { l: 1 }, t2_from: { l: 2 } },
+  { p: 1, m: 6, r: 3, l: null, w: null, t1: null, t2: null, t1_from: { w: 3 }, t2_from: { w: 4 } },
+  { p: 3, m: 7, r: 3, l: null, w: null, t1: null, t2: null, t1_from: { l: 3 }, t2_from: { l: 4 } },
+];
+
+const at = (rosterId, week = 15) =>
+  bracketStatus({
+    winners: WINNERS,
+    losers: LOSERS,
+    rosterId,
+    week,
+    playoffWeekStart: 15,
+  });
+
+describe("playoffRound", () => {
+  it("counts from the week the playoffs start", () => {
+    expect(playoffRound(15, 15)).toBe(1);
+    expect(playoffRound(16, 15)).toBe(2);
+    expect(playoffRound(17, 15)).toBe(3);
+  });
+
+  it("is null before the playoffs and where there are none", () => {
+    expect(playoffRound(14, 15)).toBeNull();
+    // playoff_week_start is 0 in a league with no playoffs — BB72 is one.
+    expect(playoffRound(15, 0)).toBeNull();
+    expect(playoffRound(15, null)).toBeNull();
+    expect(playoffRound(null, 15)).toBeNull();
+  });
+});
+
+describe("the real week-15 brackets", () => {
+  it("knows a first-round bye in the championship", () => {
+    // The case that started this: it looked identical to being out of it.
+    const status = at(7);
+    expect(status.bracket).toBe("championship");
+    expect(status.state).toBe("bye");
+    expect(status.round).toBe(1);
+    expect(bracketLabel(status)).toBe("Championship · round 1");
+    expect(stillInPlayoffs(status)).toBe(true);
+  });
+
+  it("knows a bye in the consolation bracket from one in the championship", () => {
+    // Rosters 4 and 11 are also sitting the round out, and it means the
+    // opposite thing.
+    [4, 11].forEach((rosterId) => {
+      const status = at(rosterId);
+      expect(status.bracket).toBe("consolation");
+      expect(status.state).toBe("bye");
+      expect(stillInPlayoffs(status)).toBe(false);
+    });
+  });
+
+  it("accounts for every unpaired roster the matchups endpoint showed", () => {
+    // 1, 4, 7 and 11 had no matchup_id in week 15. All four are byes, two per
+    // bracket, and none of them is eliminated.
+    const unpaired = [1, 4, 7, 11].map((id) => at(id));
+    expect(unpaired.map((s) => s.state)).toEqual(["bye", "bye", "bye", "bye"]);
+    expect(unpaired.filter((s) => s.bracket === "championship")).toHaveLength(2);
+    expect(unpaired.filter((s) => s.bracket === "consolation")).toHaveLength(2);
+  });
+
+  it("knows who is playing, and against whom", () => {
+    const status = at(3);
+    expect(status.state).toBe("playing");
+    expect(status.bracket).toBe("championship");
+    expect(status.opponentRosterId).toBe(10);
+    expect(status.awaitingOpponent).toBe(false);
+  });
+
+  it("says a team is waiting on an opponent not yet decided", () => {
+    // Week 16: carnade plays the winner of match 1, who is not known yet.
+    const status = at(7, 16);
+    expect(status.state).toBe("playing");
+    expect(status.round).toBe(2);
+    expect(status.opponentRosterId).toBeNull();
+    expect(status.awaitingOpponent).toBe(true);
+  });
+
+  it("names what a placement match is for", () => {
+    // Week 17 is round 3: the final and the third-place game. Nobody is seeded
+    // into them yet, so no roster matches — which is itself correct, there is
+    // nothing to say until round 2 resolves.
+    expect(at(7, 17).state).toBe("out");
+    expect(placementName(1)).toBe("final");
+    expect(placementName(3)).toBe("3rd place");
+    expect(placementName(5)).toBe("5th place");
+    expect(placementName(0)).toBeNull();
+    expect(placementName(null)).toBeNull();
+  });
+
+  it("labels a placement match by bracket and prize", () => {
+    expect(bracketLabel({ bracket: "championship", round: 3, placementName: "final" }))
+      .toBe("Championship · final");
+    expect(bracketLabel({ bracket: "consolation", round: 3, placementName: "final" }))
+      .toBe("Consolation · final");
+    expect(bracketLabel(null)).toBeNull();
+  });
+});
+
+describe("Skarin BB60-1, where the same manager is playing", () => {
+  // Six of twelve make the playoffs here too, but carnade is roster 4 and is
+  // named in round 1 — playing, not on a bye. The page has to tell the two
+  // leagues apart on the same screen.
+  const SK_WINNERS = [
+    { m: 1, r: 1, t1: 5, t2: 1, t2_original: 9 },
+    { m: 2, r: 1, t1: 4, t2: 12, t1_original: 6 },
+    { m: 3, r: 2, t1: 9, t2: null, t2_from: { w: 1 }, t1_original: 1 },
+    { m: 4, r: 2, t1: 6, t2: null, t2_from: { w: 2 }, t1_original: 4 },
+  ];
+  const SK_LOSERS = [
+    { m: 1, r: 1, t1: 2, t2: 7 },
+    { m: 2, r: 1, t1: 3, t2: 8 },
+    { m: 3, r: 2, t1: 11, t2: null, t2_from: { w: 1 } },
+    { m: 4, r: 2, t1: 10, t2: null, t2_from: { w: 2 } },
+  ];
+
+  const sk = (rosterId, week = 15) =>
+    bracketStatus({
+      winners: SK_WINNERS,
+      losers: SK_LOSERS,
+      rosterId,
+      week,
+      playoffWeekStart: 15,
+    });
+
+  it("has carnade playing round 1 of the championship", () => {
+    const status = sk(4);
+    expect(status.bracket).toBe("championship");
+    expect(status.state).toBe("playing");
+    expect(status.opponentRosterId).toBe(12);
+  });
+
+  it("puts the byes where this league's bracket puts them", () => {
+    expect(sk(9).state).toBe("bye");
+    expect(sk(6).state).toBe("bye");
+    expect(sk(9).bracket).toBe("championship");
+    expect(sk(10).bracket).toBe("consolation");
+  });
+});
+
+describe("when there is nothing to say", () => {
+  it("is null for a league with no playoffs", () => {
+    // Sleeper answers `null` rather than [] for these — BB72 and the Giljotin
+    // leagues all have playoff_week_start 0.
+    expect(
+      bracketStatus({ winners: null, losers: null, rosterId: 7, week: 15, playoffWeekStart: 0 })
+    ).toBeNull();
+  });
+
+  it("is null before the playoffs begin", () => {
+    expect(at(7, 14)).toBeNull();
+  });
+
+  it("is null for a roster in neither bracket", () => {
+    // A ten-team bracket in a twelve-team league leaves two teams out of both.
+    expect(at(99)).toBeNull();
+  });
+
+  it("is null without a roster", () => {
+    expect(at(null)).toBeNull();
+    expect(at(undefined)).toBeNull();
+  });
+});
+
+describe("stillInPlayoffs", () => {
+  it("is the championship bracket, and still in it", () => {
+    expect(stillInPlayoffs(at(7))).toBe(true);
+    expect(stillInPlayoffs(at(3))).toBe(true);
+  });
+
+  it("is false for the consolation bracket", () => {
+    expect(stillInPlayoffs(at(4))).toBe(false);
+  });
+
+  it("is false once a championship team is knocked out", () => {
+    // Named only in rounds already played: by round 2 it has no more at stake
+    // than a consolation team, which is what the filter is for.
+    expect(stillInPlayoffs(at(3, 16))).toBe(false);
+    expect(at(3, 16).state).toBe("out");
+  });
+
+  it("is false for a league with no playoffs at all", () => {
+    expect(stillInPlayoffs(null)).toBe(false);
+  });
+});
+
+describe("inBracket", () => {
+  it("finds a roster on either side of a match", () => {
+    expect(inBracket(WINNERS, 3)).toBe(true);
+    expect(inBracket(WINNERS, 10)).toBe(true);
+    expect(inBracket(WINNERS, 2)).toBe(false);
+  });
+
+  it("copes with nothing", () => {
+    expect(inBracket(null, 3)).toBe(false);
+    expect(inBracket([], 3)).toBe(false);
+  });
+});
