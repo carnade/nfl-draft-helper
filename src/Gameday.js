@@ -11,6 +11,12 @@ import {
   remainingForStarter,
 } from "./gamedayOutcome";
 import {
+  bracketStatus,
+  bracketLabel,
+  gamedaySections,
+  playoffRound,
+} from "./playoffBracket";
+import {
   weekToShow,
   pinnedWeek,
   weekStatuses,
@@ -180,6 +186,26 @@ async function fetchLeagueMatchup(leagueId, token, signal, week) {
   });
   const json = await res.json();
   return json.data;
+}
+
+/**
+ * Both of a league's playoff brackets, or nulls.
+ *
+ * Public and free, no token — and only asked for once the playoffs have started,
+ * since before that there is nothing in them. A league with no playoffs at all
+ * answers `null` rather than an empty list, which is why neither side is
+ * defaulted to [].
+ */
+async function fetchBrackets(leagueId, signal) {
+  const get = (which) =>
+    fetch(`https://api.sleeper.app/v1/league/${leagueId}/${which}`, { signal })
+      .then((r) => r.json())
+      .catch(() => null);
+  const [winners, losers] = await Promise.all([
+    get("winners_bracket"),
+    get("losers_bracket"),
+  ]);
+  return { winners, losers };
 }
 
 function buildMatchupResult(
@@ -569,13 +595,21 @@ export default function Gameday() {
             // projections and the opponent's name, neither of which is in the
             // scores payload.
             const cached = weekIsFinal ? readFinalWeek(league.league_id, week) : null;
-            const [gqlData, weekMatchups] = await Promise.all([
+            // The brackets are only asked for once the playoffs have started,
+            // and only from a league that has any — two free requests, and
+            // nothing to read before then.
+            const wantBrackets =
+              playoffRound(week, league.settings?.playoff_week_start) != null;
+            const [gqlData, weekMatchups, brackets] = await Promise.all([
               fetchLeagueMatchup(league.league_id, auth.token, signal, week),
               cached ??
                 fetch(
                   `https://api.sleeper.app/v1/league/${league.league_id}/matchups/${week}`,
                   { signal }
                 ).then((r) => r.json()),
+              wantBrackets
+                ? fetchBrackets(league.league_id, signal)
+                : Promise.resolve(null),
             ]);
             if (!cached) {
               writeFinalWeek(league.league_id, week, weekMatchups, { isFinal: weekIsFinal });
@@ -601,6 +635,15 @@ export default function Gameday() {
             );
             if (mineHere) rosterIdRef.current[league.league_id] = mineHere.roster_id;
 
+            const playoff = brackets
+              ? bracketStatus({
+                  ...brackets,
+                  rosterId: mineHere?.roster_id,
+                  week,
+                  playoffWeekStart: league.settings?.playoff_week_start,
+                })
+              : null;
+
             const matchup = buildMatchupResult(gqlData, userId, {
               scoring: league.scoring_settings,
               projections: projectionsRef.current.byPlayer,
@@ -613,9 +656,9 @@ export default function Gameday() {
               rosterPositions: league.roster_positions,
               positionsOf: (id) => positionsRef.current[id] || [],
             });
-            return { ...base, matchup };
+            return { ...base, matchup, playoff };
           } catch {
-            return { ...base, leagueType: "", matchup: null };
+            return { ...base, leagueType: "", matchup: null, playoff: null };
           }
         })
       );
@@ -853,8 +896,10 @@ export default function Gameday() {
     );
   }
 
-  const dynasty = matchups.filter((m) => m.leagueType === "Dynasty");
-  const redraft = matchups.filter((m) => m.leagueType === "Redraft");
+  // Dynasty and Redraft, split again by bracket once the playoffs are on and
+  // ordered championship first. Nothing is hidden — the leagues that still have
+  // something at stake are simply where the eye already is.
+  const sections = gamedaySections(matchups);
 
   const validMatchups = matchups.filter(
     (m) => m.matchup !== null && m.matchup?.predictedWin !== null
@@ -1062,7 +1107,7 @@ export default function Gameday() {
   function renderCards(group) {
     return (
       <div className="gameday-leagues-grid">
-        {group.map(({ leagueName, leagueId, matchup }, i) => {
+        {group.map(({ leagueName, leagueId, matchup, playoff }, i) => {
           const canOpen = !!matchup?.detail?.mine?.length;
           const isOpen = canOpen && expanded.has(leagueId);
           return (
@@ -1090,6 +1135,21 @@ export default function Gameday() {
               {leagueName}
               {canOpen && <span className="gd-chevron">{isOpen ? "\u25be" : "\u25b8"}</span>}
             </div>
+            {playoff && (
+              <div
+                className={`gd-bracket gd-bracket-${playoff.bracket}`}
+                title={
+                  playoff.bracket === "championship"
+                    ? "Still playing for the title"
+                    : "The consolation bracket — out of the running for the title"
+                }
+              >
+                {bracketLabel(playoff)}
+                {playoff.awaitingOpponent && (
+                  <span className="gd-bracket-wait">opponent to be decided</span>
+                )}
+              </div>
+            )}
             {!matchup ? (
               <div className="gameday-no-matchup">No matchup data</div>
             ) : matchup.onBye ? (
@@ -1133,9 +1193,17 @@ export default function Gameday() {
                 </div>
                 <div
                   className="gd-bye-tag"
-                  title="No opponent this round — the bracket sits this team out, and the score stands on its own"
+                  title={
+                    playoff?.state === "bye"
+                      ? playoff.bracket === "championship"
+                        ? "A first-round bye in the championship bracket — through to the next round without playing"
+                        : "Sitting out this round of the consolation bracket"
+                      : "No opponent this round — the bracket sits this team out, and the score stands on its own"
+                  }
                 >
-                  bye round
+                  {playoff?.state === "bye" && playoff.bracket === "championship"
+                    ? "first-round bye"
+                    : "bye round"}
                 </div>
               </div>
             ) : matchup.predictedWin === null ? (
@@ -1243,7 +1311,7 @@ export default function Gameday() {
           <div className="gameday-list-header">Opponent</div>
           <div className="gameday-list-header">Result</div>
         </div>
-        {group.map(({ leagueName, leagueId, matchup }, i) => (
+        {group.map(({ leagueName, leagueId, matchup, playoff }, i) => (
           <div
             key={i}
             className={`gameday-list-grid gameday-list-row${
@@ -1259,6 +1327,14 @@ export default function Gameday() {
               >
                 {leagueName}
               </a>
+              {playoff && (
+                <span
+                  className={`gd-bracket-dot gd-bracket-${playoff.bracket}`}
+                  title={bracketLabel(playoff)}
+                >
+                  {playoff.bracket === "championship" ? "C" : "c"}
+                </span>
+              )}
             </div>
             {matchup && matchup.onBye ? (
               /* The compact row has no room for a second score anyway, so the
@@ -1398,18 +1474,15 @@ export default function Gameday() {
 
       {!loading && view !== "season" && (
         <>
-          {dynasty.length > 0 && (
-            <div className="gameday-section">
-              <h3 className="gameday-section-title">Dynasty</h3>
-              {view === "cards" ? renderCards(dynasty) : renderList(dynasty)}
+          {sections.map((section) => (
+            <div className="gameday-section" key={section.key}>
+              <h3 className="gameday-section-title">
+                {section.title}
+                <span className="gameday-section-count">{section.items.length}</span>
+              </h3>
+              {view === "cards" ? renderCards(section.items) : renderList(section.items)}
             </div>
-          )}
-          {redraft.length > 0 && (
-            <div className="gameday-section">
-              <h3 className="gameday-section-title">Redraft</h3>
-              {view === "cards" ? renderCards(redraft) : renderList(redraft)}
-            </div>
-          )}
+          ))}
         </>
       )}
     </div>
