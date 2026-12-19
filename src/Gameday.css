@@ -785,9 +785,15 @@ body.dark .pct-as-wash .pct-gold {
 }
 
 /* ── PLAYOFF BRACKET ──
-   Which bracket a team is in, which round, and what is at stake. Sleeper
-   publishes two brackets per league and the card knew about neither, so a
-   first-round bye in the championship looked exactly like being out of it. */
+   Which bracket a league is in and which round it is, said once on the section
+   heading rather than on every card under it. What stays on a card is only what
+   the heading cannot say: what that particular league is playing for. */
+.gameday-section-bracket {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 .gd-bracket {
   display: flex;
   align-items: baseline;
@@ -797,6 +803,10 @@ body.dark .pct-as-wash .pct-gold {
   font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
+}
+
+.gd-bracket-stake {
+  color: hsl(45 85% 45%);
 }
 
 .gd-bracket-championship {
@@ -814,13 +824,14 @@ body.dark .pct-as-wash .pct-gold {
   color: hsl(var(--muted-foreground));
 }
 
-/* The list row has no room for a phrase, so the bracket is one letter with the
-   full label on hover — capital for the championship, lower case for the
-   consolation, which reads as the smaller thing it is. */
+/* A list row says what it is playing for and nothing else — the heading above
+   it has the bracket and the round. */
 .gd-bracket-dot {
   margin-left: 6px;
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
   padding: 1px 5px;
   border-radius: 3px;
   background: hsl(var(--muted) / 0.6);

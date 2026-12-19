@@ -105,10 +105,20 @@ export function bracketStatus({ winners, losers, rosterId, week, playoffWeekStar
   }
 
   const named = roundsNaming(entries, rosterId);
-  const later = named.some((r) => r > round);
+  if (named.some((r) => r > round)) {
+    return { bracket, state: "bye", round, placement: null, placementName: null,
+             opponentRosterId: null, awaitingOpponent: false };
+  }
+
+  // Named only in rounds already gone by. That is "out" when the bracket says
+  // so — Sleeper records the loser of a decided match as `l` — and "pending"
+  // when it has simply not been advanced yet. Asking about week 17 on a bracket
+  // whose round 2 has not been played is not a question with an answer, and
+  // answering "knocked out" is the worst of the available wrong answers.
+  const beaten = entries.some((entry) => Number(entry.l) === Number(rosterId));
   return {
     bracket,
-    state: later ? "bye" : "out",
+    state: beaten ? "out" : "pending",
     round,
     placement: null,
     placementName: null,
@@ -129,6 +139,7 @@ export function bracketLabel(status) {
   // A team knocked out is still in the bracket it was knocked out of, and
   // saying only "Championship · round 2" would read as though it were playing.
   if (status.state === "out") return `${where} · knocked out`;
+  if (status.state === "pending") return `${where} · to be decided`;
   if (status.placementName) {
     // "Championship · final" is worth saying in full; the bracket is the half
     // that says whether it is the trophy or the wooden spoon.
@@ -139,7 +150,33 @@ export function bracketLabel(status) {
 
 // A card with something to play for comes before one without. Within a bracket
 // only — the brackets themselves are ordered by the sections.
-const STATE_ORDER = { playing: 0, bye: 1, out: 2 };
+const STATE_ORDER = { playing: 0, bye: 1, pending: 2, out: 3 };
+
+/**
+ * Which round a set of leagues is in, as words.
+ *
+ * Usually one: every league of a manager's tends to start its playoffs in the
+ * same week. A league that starts earlier is in a later round at the same time,
+ * and then the heading says the span rather than picking one of them and being
+ * wrong about the others.
+ */
+export function roundLabel(rounds = []) {
+  const seen = [...new Set(rounds.filter((r) => Number.isFinite(r)))].sort((a, b) => a - b);
+  if (seen.length === 0) return null;
+  if (seen.length === 1) return `round ${seen[0]}`;
+  return `rounds ${seen[0]}–${seen[seen.length - 1]}`;
+}
+
+/**
+ * What is at stake, for a card, or null when it is an ordinary round.
+ *
+ * The one per-league fact a bracket heading cannot carry: in the last round one
+ * league is playing its final while another plays for third, and both sit under
+ * the same heading.
+ */
+export function placementTag(status) {
+  return status?.placementName ? status.placementName : null;
+}
 
 /**
  * The page's sections, in the order they should be read.
@@ -189,11 +226,19 @@ export function gamedaySections(entries = [], { typeOf, statusOf } = {}) {
       ];
 
   return wanted
-    .map(([leagueType, bracket]) => ({
-      key: `${leagueType}-${bracket || "none"}`,
-      title: bracket ? `${leagueType} · ${bracketName(bracket)}` : leagueType,
-      items: pick(leagueType, bracket),
-    }))
+    .map(([leagueType, bracket]) => {
+      const items = pick(leagueType, bracket);
+      const round = roundLabel(items.map((entry) => status(entry)?.round));
+      return {
+        key: `${leagueType}-${bracket || "none"}`,
+        // Two parts, because they are coloured differently: the league type is
+        // the page's own furniture, the bracket is the thing being said.
+        title: leagueType,
+        bracket: bracket || null,
+        detail: bracket ? [bracketName(bracket), round].filter(Boolean).join(" · ") : null,
+        items,
+      };
+    })
     // An empty heading is worse than no heading.
     .filter((section) => section.items.length > 0);
 }

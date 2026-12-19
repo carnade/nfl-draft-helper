@@ -5,6 +5,8 @@ import {
   bracketStatus,
   bracketLabel,
   gamedaySections,
+  roundLabel,
+  placementTag,
 } from "./playoffBracket";
 
 // The real brackets, read from Sleeper on 2026-12-19.
@@ -111,9 +113,10 @@ describe("the real week-15 brackets", () => {
 
   it("names what a placement match is for", () => {
     // Week 17 is round 3: the final and the third-place game. Nobody is seeded
-    // into them yet, so no roster matches — which is itself correct, there is
-    // nothing to say until round 2 resolves.
-    expect(at(7, 17).state).toBe("out");
+    // into them yet, so no roster matches — and the honest answer is that it is
+    // not decided, not that the team is knocked out.
+    expect(at(7, 17).state).toBe("pending");
+    expect(bracketLabel(at(7, 17))).toBe("Championship · to be decided");
     expect(placementName(1)).toBe("final");
     expect(placementName(3)).toBe("3rd place");
     expect(placementName(5)).toBe("5th place");
@@ -211,11 +214,15 @@ describe("inBracket", () => {
 describe("gamedaySections", () => {
   // Four headings during the playoffs rather than a filter: nothing is hidden,
   // and the leagues with something at stake are where the eye already is.
-  const league = (leagueName, leagueType, bracket, state = "playing") => ({
+  const league = (leagueName, leagueType, bracket, state = "playing", round = 1) => ({
     leagueName,
     leagueType,
-    playoff: bracket ? { bracket, state, round: 1 } : null,
+    playoff: bracket ? { bracket, state, round } : null,
   });
+
+  // The heading is read as one line; these are its two coloured halves.
+  const heading = (section) =>
+    [section.title, section.detail].filter(Boolean).join(" · ");
 
   it("orders championship before consolation, dynasty before redraft", () => {
     const sections = gamedaySections([
@@ -224,12 +231,16 @@ describe("gamedaySections", () => {
       league("Trötta Farsor", "Dynasty", "consolation"),
       league("Money Mills", "Redraft", "championship"),
     ]);
-    expect(sections.map((s) => s.title)).toEqual([
-      "Dynasty · Championship",
-      "Redraft · Championship",
-      "Dynasty · Consolation",
-      "Redraft · Consolation",
+    expect(sections.map(heading)).toEqual([
+      "Dynasty · Championship · round 1",
+      "Redraft · Championship · round 1",
+      "Dynasty · Consolation · round 1",
+      "Redraft · Consolation · round 1",
     ]);
+    // Split in two so the bracket half can be coloured on its own.
+    expect(sections[0].title).toBe("Dynasty");
+    expect(sections[0].detail).toBe("Championship · round 1");
+    expect(sections[0].bracket).toBe("championship");
   });
 
   it("puts what is still being played above what is not", () => {
@@ -254,10 +265,9 @@ describe("gamedaySections", () => {
       league("No playoffs here", "Redraft", null),
       league("In it", "Dynasty", "championship"),
     ]);
-    expect(sections.map((s) => s.title)).toEqual([
-      "Dynasty · Championship",
-      "Redraft",
-    ]);
+    expect(sections.map(heading)).toEqual(["Dynasty · Championship · round 1", "Redraft"]);
+    expect(sections[1].detail).toBeNull();
+    expect(sections[1].bracket).toBeNull();
   });
 
   it("is the two it has always been outside the playoffs", () => {
@@ -295,5 +305,107 @@ describe("bracketLabel for a team that is out", () => {
       .toBe("Championship · knocked out");
     expect(bracketLabel({ bracket: "consolation", state: "out", round: 2 }))
       .toBe("Consolation · knocked out");
+  });
+});
+
+describe("the round in the heading", () => {
+  const league = (leagueType, bracket, round) => ({
+    leagueType,
+    playoff: { bracket, state: "playing", round },
+  });
+
+  it("names the one round the whole section is in", () => {
+    const [section] = gamedaySections([
+      league("Dynasty", "championship", 1),
+      league("Dynasty", "championship", 1),
+    ]);
+    expect(section.detail).toBe("Championship · round 1");
+  });
+
+  it("says the span when a league is further along than the rest", () => {
+    // A league whose playoffs started a week earlier is in round 2 while the
+    // others are in round 1. Picking one of them would be wrong about the other.
+    const [section] = gamedaySections([
+      league("Dynasty", "championship", 1),
+      league("Dynasty", "championship", 2),
+    ]);
+    expect(section.detail).toBe("Championship · rounds 1–2");
+  });
+
+  it("leaves the round out when there is none to give", () => {
+    const [section] = gamedaySections([
+      { leagueType: "Dynasty", playoff: { bracket: "championship", state: "out" } },
+    ]);
+    expect(section.detail).toBe("Championship");
+  });
+});
+
+describe("roundLabel", () => {
+  it("is singular for one round and a span for several", () => {
+    expect(roundLabel([1])).toBe("round 1");
+    expect(roundLabel([2, 2, 2])).toBe("round 2");
+    expect(roundLabel([1, 2])).toBe("rounds 1–2");
+    expect(roundLabel([3, 1, 2])).toBe("rounds 1–3");
+  });
+
+  it("is null when nothing usable came in", () => {
+    expect(roundLabel([])).toBeNull();
+    expect(roundLabel([undefined, null])).toBeNull();
+    expect(roundLabel()).toBeNull();
+  });
+});
+
+describe("placementTag", () => {
+  it("is the one thing a heading cannot say", () => {
+    // In the last round one league plays its final while another plays for
+    // third, and both sit under the same heading.
+    expect(placementTag({ placementName: "final" })).toBe("final");
+    expect(placementTag({ placementName: "3rd place" })).toBe("3rd place");
+  });
+
+  it("is null for an ordinary round", () => {
+    expect(placementTag({ placementName: null })).toBeNull();
+    expect(placementTag(null)).toBeNull();
+    expect(placementTag(undefined)).toBeNull();
+  });
+});
+
+describe("an undecided bracket is not an elimination", () => {
+  // Found by running week 17 against the bracket as it stands today: round 2 has
+  // not been played, so nobody is seeded into round 3 and every team read
+  // "knocked out". A team is out when Sleeper says it lost — `l` on a decided
+  // match — and undecided when the bracket has simply not advanced.
+  const PLAYED = [
+    { m: 1, r: 1, t1: 3, t2: 10, w: 3, l: 10 },
+    { m: 2, r: 1, t1: 9, t2: 12, w: 9, l: 12 },
+    { m: 3, r: 2, t1: 7, t2: 3 },
+    { m: 4, r: 2, t1: 1, t2: 9 },
+  ];
+
+  const after = (rosterId, week) =>
+    bracketStatus({ winners: PLAYED, losers: [], rosterId, week, playoffWeekStart: 15 });
+
+  it("calls a team that lost a decided match out", () => {
+    expect(after(10, 16).state).toBe("out");
+    expect(bracketLabel(after(10, 16))).toBe("Championship · knocked out");
+  });
+
+  it("calls a round nobody has been seeded into undecided", () => {
+    // Roster 3 won round 1 and plays round 2; round 3 has no names yet.
+    expect(after(3, 16).state).toBe("playing");
+    expect(after(3, 17).state).toBe("pending");
+  });
+
+  it("sorts an undecided card above a knocked-out one", () => {
+    const sections = gamedaySections([
+      { leagueType: "Dynasty", playoff: { bracket: "championship", state: "out", round: 2 } },
+      { leagueType: "Dynasty", playoff: { bracket: "championship", state: "pending", round: 2 } },
+      { leagueType: "Dynasty", playoff: { bracket: "championship", state: "bye", round: 2 } },
+    ]);
+    expect(sections[0].items.map((i) => i.playoff.state)).toEqual([
+      "bye",
+      "pending",
+      "out",
+    ]);
   });
 });

@@ -12,8 +12,8 @@ import {
 } from "./gamedayOutcome";
 import {
   bracketStatus,
-  bracketLabel,
   gamedaySections,
+  placementTag,
   playoffRound,
 } from "./playoffBracket";
 import {
@@ -1135,16 +1135,15 @@ export default function Gameday() {
               {leagueName}
               {canOpen && <span className="gd-chevron">{isOpen ? "\u25be" : "\u25b8"}</span>}
             </div>
-            {playoff && (
-              <div
-                className={`gd-bracket gd-bracket-${playoff.bracket}`}
-                title={
-                  playoff.bracket === "championship"
-                    ? "Still playing for the title"
-                    : "The consolation bracket — out of the running for the title"
-                }
-              >
-                {bracketLabel(playoff)}
+            {/* The bracket and the round are on the section heading above —
+                repeating them on every card was the clutter. What stays is only
+                what the heading cannot say: which league is playing for what,
+                and whether the other side is known yet. */}
+            {(placementTag(playoff) || playoff?.awaitingOpponent) && (
+              <div className={`gd-bracket gd-bracket-${playoff.bracket}`}>
+                {placementTag(playoff) && (
+                  <span className="gd-bracket-stake">{placementTag(playoff)}</span>
+                )}
                 {playoff.awaitingOpponent && (
                   <span className="gd-bracket-wait">opponent to be decided</span>
                 )}
@@ -1327,12 +1326,9 @@ export default function Gameday() {
               >
                 {leagueName}
               </a>
-              {playoff && (
-                <span
-                  className={`gd-bracket-dot gd-bracket-${playoff.bracket}`}
-                  title={bracketLabel(playoff)}
-                >
-                  {playoff.bracket === "championship" ? "C" : "c"}
+              {placementTag(playoff) && (
+                <span className="gd-bracket-dot gd-bracket-stake" title="What this round decides">
+                  {placementTag(playoff)}
                 </span>
               )}
             </div>
@@ -1478,6 +1474,11 @@ export default function Gameday() {
             <div className="gameday-section" key={section.key}>
               <h3 className="gameday-section-title">
                 {section.title}
+                {section.detail && (
+                  <span className={`gameday-section-bracket gd-bracket-${section.bracket}`}>
+                    {section.detail}
+                  </span>
+                )}
                 <span className="gameday-section-count">{section.items.length}</span>
               </h3>
               {view === "cards" ? renderCards(section.items) : renderList(section.items)}
