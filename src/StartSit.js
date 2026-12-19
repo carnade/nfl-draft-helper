@@ -342,8 +342,7 @@ function ReshuffleBanner({ optimal, canEdit, busy, onApply }) {
       <div className="ss-reshuffle-head">
         <span className="ss-reshuffle-gain">Best lineup +{gain.toFixed(1)}</span>
         <span className="ss-reshuffle-note">
-          {moveCount(optimal)} change{moveCount(optimal) === 1 ? "" : "s"}, including a
-          slot the rows cannot see
+          {moveCount(optimal)} change{moveCount(optimal) === 1 ? "" : "s"}
         </span>
         {canEdit && (
           <button
