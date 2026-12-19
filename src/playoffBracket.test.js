@@ -3,7 +3,6 @@ import {
   inBracket,
   placementName,
   bracketStatus,
-  bracketLabel,
   gamedaySections,
   roundLabel,
   placementTag,
@@ -72,7 +71,7 @@ describe("the real week-15 brackets", () => {
     expect(status.bracket).toBe("championship");
     expect(status.state).toBe("bye");
     expect(status.round).toBe(1);
-    expect(bracketLabel(status)).toBe("Championship · round 1");
+    expect(status.finalRound).toBe(false);
   });
 
   it("knows a bye in the consolation bracket from one in the championship", () => {
@@ -116,7 +115,7 @@ describe("the real week-15 brackets", () => {
     // into them yet, so no roster matches — and the honest answer is that it is
     // not decided, not that the team is knocked out.
     expect(at(7, 17).state).toBe("pending");
-    expect(bracketLabel(at(7, 17))).toBe("Championship · to be decided");
+    expect(at(7, 17).finalRound).toBe(true);
     expect(placementName(1)).toBe("final");
     expect(placementName(3)).toBe("3rd place");
     expect(placementName(5)).toBe("5th place");
@@ -124,13 +123,6 @@ describe("the real week-15 brackets", () => {
     expect(placementName(null)).toBeNull();
   });
 
-  it("labels a placement match by bracket and prize", () => {
-    expect(bracketLabel({ bracket: "championship", round: 3, placementName: "final" }))
-      .toBe("Championship · final");
-    expect(bracketLabel({ bracket: "consolation", round: 3, placementName: "final" }))
-      .toBe("Consolation · final");
-    expect(bracketLabel(null)).toBeNull();
-  });
 });
 
 describe("Skarin BB60-1, where the same manager is playing", () => {
@@ -299,14 +291,6 @@ describe("gamedaySections", () => {
   });
 });
 
-describe("bracketLabel for a team that is out", () => {
-  it("says so rather than naming the round it is not playing", () => {
-    expect(bracketLabel({ bracket: "championship", state: "out", round: 2 }))
-      .toBe("Championship · knocked out");
-    expect(bracketLabel({ bracket: "consolation", state: "out", round: 2 }))
-      .toBe("Consolation · knocked out");
-  });
-});
 
 describe("the round in the heading", () => {
   const league = (leagueType, bracket, round) => ({
@@ -341,11 +325,24 @@ describe("the round in the heading", () => {
 });
 
 describe("roundLabel", () => {
+  const r = (round, finalRound = false) => ({ round, finalRound });
+
   it("is singular for one round and a span for several", () => {
-    expect(roundLabel([1])).toBe("round 1");
-    expect(roundLabel([2, 2, 2])).toBe("round 2");
-    expect(roundLabel([1, 2])).toBe("rounds 1–2");
-    expect(roundLabel([3, 1, 2])).toBe("rounds 1–3");
+    expect(roundLabel([r(1)])).toBe("round 1");
+    expect(roundLabel([r(2), r(2), r(2)])).toBe("round 2");
+    expect(roundLabel([r(1), r(2)])).toBe("rounds 1–2");
+    expect(roundLabel([r(3), r(1), r(2)])).toBe("rounds 1–3");
+  });
+
+  it("names the last round rather than numbering it", () => {
+    // Every league here runs weeks 15 to 17, so this is what week 17 says.
+    expect(roundLabel([r(3, true), r(3, true)])).toBe("finals");
+  });
+
+  it("only says finals when they are all in theirs", () => {
+    // A league with four playoff weeks is in its semi-final in the same week
+    // another plays its final. "Finals" would be a claim about the wrong ones.
+    expect(roundLabel([r(3, true), r(3, false)])).toBe("round 3");
   });
 
   it("is null when nothing usable came in", () => {
@@ -387,7 +384,6 @@ describe("an undecided bracket is not an elimination", () => {
 
   it("calls a team that lost a decided match out", () => {
     expect(after(10, 16).state).toBe("out");
-    expect(bracketLabel(after(10, 16))).toBe("Championship · knocked out");
   });
 
   it("calls a round nobody has been seeded into undecided", () => {
