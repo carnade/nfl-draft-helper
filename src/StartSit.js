@@ -25,6 +25,7 @@ import { fetchMatchups, startersFor } from "./sleeperLineup";
 import { lockedTeamsFor, byeTeamsFor, opponentsFor, nflverseTeam } from "./nflSchedule";
 import PositionPill from "./PositionPill";
 import { positionKey, positionFill, shortSlotLabel } from "./positionColors";
+import { optimalLineup, moveCount, reshuffleBeatsRows } from "./lineupOptimiser";
 import { loadHiddenLeagues, visibleLeagues, useHiddenLeagues } from "./leagueVisibility";
 
 const SEASON = 2026;
@@ -327,18 +328,91 @@ function BenchRow({ player, formWindow }) {
 // Columns in the lineup table, for the rows that span the whole of it.
 const COLUMNS = 10;
 
-function LeagueCard({ league, onlyActionable, benchOpen, onToggleBench, canEdit, onSwap, busyRow, formWindow }) {
+/**
+ * The lineup the row-by-row advice cannot reach, and the moves to get there.
+ *
+ * Only shown where a starter has to change slot: everything else the rows
+ * already say one at a time with the reasoning attached, and two controls for
+ * one change is worse than one. See reshuffleBeatsRows().
+ */
+function ReshuffleBanner({ optimal, canEdit, busy, onApply }) {
+  const { gain, moves } = optimal;
+  return (
+    <div className="ss-reshuffle">
+      <div className="ss-reshuffle-head">
+        <span className="ss-reshuffle-gain">Best lineup +{gain.toFixed(1)}</span>
+        <span className="ss-reshuffle-note">
+          {moveCount(optimal)} change{moveCount(optimal) === 1 ? "" : "s"}
+        </span>
+        {canEdit && (
+          <button
+            type="button"
+            className="ss-reshuffle-btn"
+            onClick={onApply}
+            disabled={busy}
+            title="Rearrange the whole lineup to its best projected total"
+          >
+            {busy ? "Changing…" : "Reshuffle"}
+          </button>
+        )}
+      </div>
+      <ul className="ss-reshuffle-moves">
+        {moves.out.map((m) => (
+          <li key={`out-${m.player.id}`} className="ss-reshuffle-out">
+            <span className="ss-reshuffle-verb">out</span>
+            <span className="ss-reshuffle-name">{m.player.name}</span>
+            <span className="ss-reshuffle-slot">{shortSlotLabel(m.from)}</span>
+            <span className="ss-reshuffle-proj">{fmt(m.player.proj)}</span>
+          </li>
+        ))}
+        {moves.in.map((m) => (
+          <li key={`in-${m.player.id}`} className="ss-reshuffle-in">
+            <span className="ss-reshuffle-verb">in</span>
+            <span className="ss-reshuffle-name">{m.player.name}</span>
+            <span className="ss-reshuffle-slot">{shortSlotLabel(m.to)}</span>
+            <span className="ss-reshuffle-proj">{fmt(m.player.proj)}</span>
+          </li>
+        ))}
+        {moves.moved.map((m) => (
+          <li key={`mv-${m.player.id}`} className="ss-reshuffle-moved">
+            <span className="ss-reshuffle-verb">moves</span>
+            <span className="ss-reshuffle-name">{m.player.name}</span>
+            <span className="ss-reshuffle-slot">
+              {shortSlotLabel(m.from)} → {shortSlotLabel(m.to)}
+            </span>
+            <span className="ss-reshuffle-proj">{fmt(m.player.proj)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function LeagueCard({ league, onlyActionable, benchOpen, onToggleBench, canEdit, onSwap, busyRow, formWindow, optimal, onReshuffle, reshuffling }) {
   const { rows, bench, flagged } = league;
   const shown = onlyActionable ? rows.filter((r) => r.verdict === "sit") : rows;
+  const showReshuffle = reshuffleBeatsRows(optimal);
 
   return (
     <section className="ss-card">
       <header className="ss-card-head">
         <h3 className="ss-league-name">{league.name}</h3>
-        <span className={`ss-flag-count ${flagged ? "ss-flag-on" : ""}`}>
-          {flagged ? `${flagged} to look at` : "lineup looks right"}
+        <span className={`ss-flag-count ${flagged || showReshuffle ? "ss-flag-on" : ""}`}>
+          {flagged
+            ? `${flagged} to look at`
+            : showReshuffle
+            ? `${optimal.gain.toFixed(1)} left on the bench`
+            : "lineup looks right"}
         </span>
       </header>
+      {showReshuffle && (
+        <ReshuffleBanner
+          optimal={optimal}
+          canEdit={canEdit}
+          busy={reshuffling}
+          onApply={() => onReshuffle(league, optimal)}
+        />
+      )}
       <div className="ss-table-wrap">
         <table className="ss-table">
           <thead>
@@ -417,6 +491,8 @@ function StartSit({ userName }) {
   const [quickChecked, setQuickChecked] = useState(() => new Set());
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickResults, setQuickResults] = useState(null);
+  // A reshuffle has no dialog of its own, so its failures need somewhere to go.
+  const [notice, setNotice] = useState(null);
   const [problems, setProblems] = useState([]);
   const projectionsRef = useRef(null);
 
@@ -786,11 +862,65 @@ function StartSit({ userName }) {
   // not here — see quickFixes().
   const fixes = useMemo(() => (canEdit ? quickFixes(leagues) : []), [canEdit, leagues]);
 
+  // The best lineup each league could field, which is a different question from
+  // the rows: it is allowed to move a starter between slots. Derived rather than
+  // stored on the league, so it cannot be left stale by a swap.
+  const optimalByLeague = useMemo(() => {
+    const map = new Map();
+    for (const league of leagues) {
+      map.set(
+        league.id,
+        optimalLineup({
+          rosterPositions: league.rosterPositions,
+          starters: league.starterIds,
+          bench: league.benchIds,
+          playerById: league.playerById,
+        })
+      );
+    }
+    return map;
+  }, [leagues]);
+
+  const applyReshuffle = async (league, optimal) => {
+    if (!canEdit || !optimal || league.rosterId == null) return;
+    const key = `${league.id}:reshuffle`;
+    setBusyRow(key);
+    setSwapError(null);
+    try {
+      const updated = await submitLineup({
+        leagueId: league.id,
+        rosterId: league.rosterId,
+        week,
+        starters: optimal.starters,
+        token: auth.token,
+      });
+      applyUpdatedLineup(league.id, updated);
+    } catch (err) {
+      // No dialog is open for this one, so it goes where the page's other
+      // failures go rather than into a popup of its own.
+      setNotice(
+        /illegal/i.test(err.message)
+          ? `${league.name}: Sleeper would not allow it — a game may have started `
+            + "since this page loaded."
+          : `${league.name}: ${err.message}`
+      );
+    } finally {
+      setBusyRow(null);
+    }
+  };
+
   const openQuickFix = () => {
     setQuickResults(null);
     // Pre-checked: the list is the page's own advice, so the common case is
     // open-and-accept and the checkboxes are there to take things out of it.
-    setQuickChecked(new Set(fixes.map((f) => f.key)));
+    const reshuffled = new Set(reshuffles.map((r) => r.league.id));
+    setQuickChecked(
+      new Set([
+        ...reshuffles.map((r) => reshuffleKey(r.league.id)),
+        // Not the rows of a league whose whole lineup is already selected.
+        ...fixes.filter((f) => !reshuffled.has(f.leagueId)).map((f) => f.key),
+      ])
+    );
     setQuickOpen(true);
   };
 
@@ -810,20 +940,99 @@ function StartSit({ userName }) {
 
   // A league's own checkbox. Whole league off when all of it is on, otherwise
   // whole league on — which is what the half-ticked state in between invites.
-  const toggleLeagueFixes = (group) =>
+  const toggleKeys = (keys) =>
     setQuickChecked((prev) => {
       const next = new Set(prev);
-      const allOn = group.fixes.every((f) => next.has(f.key));
-      group.fixes.forEach((f) => (allOn ? next.delete(f.key) : next.add(f.key)));
+      const allOn = keys.every((key) => next.has(key));
+      keys.forEach((key) => (allOn ? next.delete(key) : next.add(key)));
       return next;
     });
 
-  const fixGroups = useMemo(() => groupFixesByLeague(fixes), [fixes]);
 
-  const chosenFixes = fixes.filter((f) => quickChecked.has(f.key));
+  const reshuffleKey = (leagueId) => `${leagueId}:reshuffle`;
+
+  // Leagues whose reshuffle is on offer in the dialog. Only where a starter has
+  // to change slot — anywhere else the rows say the whole of it already.
+  const reshuffles = useMemo(
+    () =>
+      leagues
+        .map((l) => ({ league: l, optimal: optimalByLeague.get(l.id) }))
+        .filter((r) => canEdit && reshuffleBeatsRows(r.optimal) && r.league.rosterId != null),
+    [canEdit, leagues, optimalByLeague]
+  );
+
+  const takenOver = (leagueId) => quickChecked.has(reshuffleKey(leagueId));
+
+  /**
+   * Tick or untick a league's whole-lineup option.
+   *
+   * Its rows leave the selection with it, rather than staying ticked and being
+   * ignored: the best lineup already contains them, and two answers for one
+   * league would be two writes fighting over the same slots. Unticking it hands
+   * the rows back, pre-checked, which is where they started.
+   */
+  const toggleReshuffle = (group) =>
+    setQuickChecked((prev) => {
+      const next = new Set(prev);
+      const key = reshuffleKey(group.leagueId);
+      if (next.has(key)) {
+        next.delete(key);
+        group.fixes.forEach((f) => next.add(f.key));
+      } else {
+        next.add(key);
+        group.fixes.forEach((f) => next.delete(f.key));
+      }
+      return next;
+    });
+
+  // A reshuffle already contains its league's row swaps — it is the best lineup
+  // — so the two must not both be sent. Ticking it takes the rows out.
+  const chosenFixes = fixes.filter(
+    (f) => quickChecked.has(f.key) && !takenOver(f.leagueId)
+  );
+
+  const chosenReshuffles = reshuffles.filter((r) => takenOver(r.league.id));
+
+  const quickGroups = useMemo(() => {
+    const byLeague = new Map(
+      groupFixesByLeague(fixes).map((g) => [g.leagueId, g])
+    );
+    const groups = [];
+    for (const league of leagues) {
+      const group = byLeague.get(league.id);
+      const optimal = reshuffles.find((r) => r.league.id === league.id)?.optimal || null;
+      // A league can have a reshuffle and no rows at all — that is the case the
+      // whole thing was built for, so the dialog cannot be driven off the rows.
+      if (!group && !optimal) continue;
+      groups.push({
+        leagueId: league.id,
+        leagueName: league.name,
+        fixes: group ? group.fixes : [],
+        optimal,
+      });
+    }
+    return groups;
+  }, [fixes, leagues, reshuffles]);
+
+  // Every tickable thing in the dialog, for the counter and Select all.
+  const quickKeys = useMemo(
+    () =>
+      quickGroups.flatMap((g) =>
+        takenOver(g.leagueId)
+          ? [reshuffleKey(g.leagueId)]
+          : [
+              ...(g.optimal ? [reshuffleKey(g.leagueId)] : []),
+              ...g.fixes.map((f) => f.key),
+            ]
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [quickGroups, quickChecked]
+  );
+
+  const chosenCount = chosenFixes.length + chosenReshuffles.length;
 
   const applyQuickFixes = async () => {
-    if (!canEdit || chosenFixes.length === 0) return;
+    if (!canEdit || chosenFixes.length + chosenReshuffles.length === 0) return;
     setQuickBusy(true);
 
     // Grouped by league, because a lineup is written whole: all of a league's
@@ -836,12 +1045,28 @@ function StartSit({ userName }) {
     const failed = [];
     // One league at a time, so a failure can be attributed to the league it
     // belongs to and the others still go through.
-    for (const { leagueId, fixes: leagueFixes } of groupFixesByLeague(chosenFixes)) {
+    // A reshuffle replaces its league's rows rather than joining them, so the
+    // two lists are walked as one set of leagues with one request each.
+    const work = [
+      ...groupFixesByLeague(chosenFixes).map((g) => ({
+        leagueId: g.leagueId,
+        fixes: g.fixes,
+        optimal: null,
+      })),
+      ...chosenReshuffles.map((r) => ({
+        leagueId: r.league.id,
+        fixes: [],
+        optimal: r.optimal,
+      })),
+    ];
+
+    for (const { leagueId, fixes: leagueFixes, optimal } of work) {
       const league = leagues.find((l) => l.id === leagueId);
+      const count = optimal ? moveCount(optimal) : leagueFixes.length;
       if (!league || league.rosterId == null) {
         failed.push({
           name: league?.name || leagueId,
-          count: leagueFixes.length,
+          count,
           error: "Could not tell which roster is yours in this league.",
         });
         continue;
@@ -851,15 +1076,17 @@ function StartSit({ userName }) {
           leagueId: league.id,
           rosterId: league.rosterId,
           week,
-          starters: startersAfterFixes(league.starterIds, leagueFixes),
+          starters: optimal
+            ? optimal.starters
+            : startersAfterFixes(league.starterIds, leagueFixes),
           token: auth.token,
         });
         applyUpdatedLineup(league.id, updated);
-        done.push({ name: league.name, count: leagueFixes.length });
+        done.push({ name: league.name, count });
       } catch (err) {
         failed.push({
           name: league.name,
-          count: leagueFixes.length,
+          count,
           error: /illegal/i.test(err.message)
             ? "Sleeper would not allow it — a game may have started since this page loaded."
             : err.message,
@@ -974,7 +1201,7 @@ function StartSit({ userName }) {
               />
               Only show flagged
             </label>
-            {fixes.length > 0 && (
+            {quickKeys.length > 0 && (
               <button
                 type="button"
                 className="ss-quickfix-btn"
@@ -982,7 +1209,7 @@ function StartSit({ userName }) {
                 title="Make every recommended change at once"
               >
                 Quick fix
-                <span className="ss-quickfix-count">{fixes.length}</span>
+                <span className="ss-quickfix-count">{quickKeys.length}</span>
               </button>
             )}
             <button
@@ -1003,6 +1230,12 @@ function StartSit({ userName }) {
         <p className="ss-warning" title={BASE_URL}>
           Couldn't reach the stats backend for {problems.join(" and ")}, so those columns
           show “—”. Everything else comes straight from Sleeper and is unaffected.
+        </p>
+      )}
+
+      {notice && (
+        <p className="ss-error" onClick={() => setNotice(null)} title="Dismiss">
+          {notice}
         </p>
       )}
 
@@ -1027,6 +1260,9 @@ function StartSit({ userName }) {
               canEdit={canEdit}
               onSwap={requestSwap}
               busyRow={busyRow}
+              optimal={optimalByLeague.get(league.id)}
+              onReshuffle={applyReshuffle}
+              reshuffling={busyRow === `${league.id}:reshuffle`}
               benchOpen={openBenches.has(league.id)}
               onToggleBench={() =>
                 setOpenBenches((prev) => {
@@ -1074,7 +1310,7 @@ function StartSit({ userName }) {
               </button>
             </div>
 
-            {fixes.length === 0 ? (
+            {quickKeys.length === 0 ? (
               <p className="ss-quick-empty">
                 Nothing left to change — every lineup matches the advice on the page.
               </p>
@@ -1082,7 +1318,7 @@ function StartSit({ userName }) {
               <>
                 <div className="ss-quick-sub">
                   <span>
-                    {chosenFixes.length} of {fixes.length} selected
+                    {chosenCount} of {quickKeys.length} selected
                   </span>
                   {/* With twenty rows, clearing them one at a time is worse than
                       the problem this button exists to solve. */}
@@ -1091,25 +1327,31 @@ function StartSit({ userName }) {
                     className="ss-quick-all"
                     onClick={() =>
                       setQuickChecked(
-                        chosenFixes.length === fixes.length
-                          ? new Set()
-                          : new Set(fixes.map((f) => f.key))
+                        chosenCount === quickKeys.length ? new Set() : new Set(quickKeys)
                       )
                     }
                     disabled={quickBusy}
                   >
-                    {chosenFixes.length === fixes.length ? "Select none" : "Select all"}
+                    {chosenCount === quickKeys.length ? "Select none" : "Select all"}
                   </button>
                 </div>
 
                 {/* Scrolls, because a manager with a dozen leagues has more of
                     these than fit on a phone. */}
                 <div className="ss-quick-list">
-                  {fixGroups.map((group) => {
-                    const chosenHere = group.fixes.filter((f) =>
-                      quickChecked.has(f.key)
-                    ).length;
-                    const allHere = chosenHere === group.fixes.length;
+                  {quickGroups.map((group) => {
+                    // A ticked reshuffle is the whole lineup, so the league's
+                    // individual rows are no longer separate decisions and do
+                    // not count towards what is selected.
+                    const superseded = takenOver(group.leagueId);
+                    const keysHere = superseded
+                      ? [reshuffleKey(group.leagueId)]
+                      : [
+                          ...(group.optimal ? [reshuffleKey(group.leagueId)] : []),
+                          ...group.fixes.map((f) => f.key),
+                        ];
+                    const chosenHere = keysHere.filter((k) => quickChecked.has(k)).length;
+                    const allHere = chosenHere === keysHere.length;
                     return (
                       <React.Fragment key={group.leagueId}>
                         <label className="ss-quick-league">
@@ -1122,17 +1364,48 @@ function StartSit({ userName }) {
                             ref={(el) => {
                               if (el) el.indeterminate = chosenHere > 0 && !allHere;
                             }}
-                            onChange={() => toggleLeagueFixes(group)}
+                            onChange={() => toggleKeys(keysHere)}
                             disabled={quickBusy}
                           />
                           <span className="ss-quick-league-name">{group.leagueName}</span>
                           <span className="ss-quick-league-count">
-                            {chosenHere}/{group.fixes.length}
+                            {chosenHere}/{keysHere.length}
                           </span>
                         </label>
+                        {group.optimal && (
+                          <label
+                            className="ss-quick-row ss-quick-reshuffle"
+                            style={{ "--ss-pos": "hsl(var(--primary))" }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={quickChecked.has(reshuffleKey(group.leagueId))}
+                              onChange={() => toggleReshuffle(group)}
+                              disabled={quickBusy}
+                            />
+                            <span className="ss-quick-slot">all</span>
+                            <span className="ss-quick-swap">
+                              <span className="ss-quick-in">Best lineup</span>
+                              <span className="ss-quick-why ss-quick-why-inline">
+                                {group.optimal.moves.moved
+                                  .map(
+                                    (m) =>
+                                      `${m.player.name} ${shortSlotLabel(m.from)}→${shortSlotLabel(m.to)}`
+                                  )
+                                  .join(", ")}
+                              </span>
+                            </span>
+                            <span className="ss-quick-why">
+                              {moveCount(group.optimal)} moves
+                            </span>
+                            <span className="ss-quick-delta">
+                              +{group.optimal.gain.toFixed(1)}
+                            </span>
+                          </label>
+                        )}
                         {group.fixes.map((fix) => (
                         <label
-                          className="ss-quick-row"
+                          className={`ss-quick-row${superseded ? " ss-quick-row-off" : ""}`}
                           key={fix.key}
                           // The indent guide doubles as the position cue, so the
                           // colour is still there when a row is unticked —
@@ -1145,7 +1418,12 @@ function StartSit({ userName }) {
                             type="checkbox"
                             checked={quickChecked.has(fix.key)}
                             onChange={() => toggleFix(fix.key)}
-                            disabled={quickBusy}
+                            disabled={quickBusy || superseded}
+                            title={
+                              superseded
+                                ? "Covered by the best lineup above"
+                                : undefined
+                            }
                             // Tinted by the position of the player coming in,
                             // from the same tokens the pills use — so a list of
                             // a dozen changes can be scanned for "which of these
@@ -1198,17 +1476,17 @@ function StartSit({ userName }) {
               </div>
             )}
 
-            {fixes.length > 0 && (
+            {quickKeys.length > 0 && (
               <div className="ss-modal-buttons">
                 <button
                   type="button"
                   className="ss-modal-confirm"
                   onClick={applyQuickFixes}
-                  disabled={quickBusy || chosenFixes.length === 0}
+                  disabled={quickBusy || chosenCount === 0}
                 >
                   {quickBusy
                     ? "Changing…"
-                    : `Change${chosenFixes.length ? ` (${chosenFixes.length})` : ""}`}
+                    : `Change${chosenCount ? ` (${chosenCount})` : ""}`}
                 </button>
               </div>
             )}
