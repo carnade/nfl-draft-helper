@@ -155,11 +155,43 @@ describe("MatchupDetail", () => {
       .toHaveAttribute("aria-pressed", "true");
   });
 
-  it("says so on a bye rather than drawing half a table", () => {
+  it("still shows your own lineup on a bye", () => {
+    // It used to stop at "there is no opposing lineup to compare against",
+    // which threw away the half there is. The score counts — it is what a
+    // best-ball playoff judges the team on — and the lineup behind it is worth
+    // reading whether or not anybody is playing against it.
+    render(
+      <MatchupDetail
+        detail={pair({ theirs: null })}
+        oppName="Bye"
+        statLines={STAT_LINES}
+      />
+    );
+
+    expect(screen.getByText("Jordan Love")).toBeInTheDocument();
+    expect(screen.getByText("Jahmyr Gibbs")).toBeInTheDocument();
+    expect(screen.getByText("Puka Nacua")).toBeInTheDocument();
+    expect(screen.getByText(/bye week/i)).toBeInTheDocument();
+  });
+
+  it("draws no opposing side on a bye", () => {
+    // One side, not a column of dashes: a blank column against every row reads
+    // as missing data, and a bye is not missing anything.
     render(<MatchupDetail detail={pair({ theirs: null })} oppName="Bye" />);
 
-    expect(screen.getByText(/bye week/i)).toBeInTheDocument();
-    expect(screen.queryByText("Jordan Love")).not.toBeInTheDocument();
+    expect(screen.queryByText("Patrick Mahomes")).not.toBeInTheDocument();
+    expect(screen.queryByText("Bye")).not.toBeInTheDocument();
+  });
+
+  it("totals only the side that played", () => {
+    const { container } = render(
+      <MatchupDetail detail={pair({ theirs: null })} oppName="Bye" />
+    );
+
+    // 18.5 + 29.0 + 12.1. No second figure, because zero would be a number this
+    // side has not scored.
+    expect(screen.getByText("59.6")).toBeInTheDocument();
+    expect(container.querySelectorAll(".gd-side-theirs")).toHaveLength(0);
   });
 
   it("says so when there is no lineup at all", () => {
