@@ -98,10 +98,16 @@ export function SidePlayer({ row, stats, showStatLine, align }) {
   );
 }
 
-/** One roster slot, with both teams' player in it. */
-export function SlotRow({ slot, mine, theirs, statsFor, showStatLine }) {
+/**
+ * One roster slot, with both teams' player in it — or just mine on a bye.
+ *
+ * `solo` drops the opposing half rather than drawing it empty: a column of
+ * dashes against every row reads as missing data, where a bye is not missing
+ * anything.
+ */
+export function SlotRow({ slot, mine, theirs, statsFor, showStatLine, solo = false }) {
   return (
-    <div className="gd-row">
+    <div className={`gd-row${solo ? " gd-row-solo" : ""}`}>
       <SidePlayer
         row={mine}
         stats={mine?.id ? statsFor(mine.id) : null}
@@ -111,12 +117,14 @@ export function SlotRow({ slot, mine, theirs, statsFor, showStatLine }) {
       <div className="gd-slot">
         {slot ? <PositionPill position={slot} /> : <span className="ss-muted">—</span>}
       </div>
-      <SidePlayer
-        row={theirs}
-        stats={theirs?.id ? statsFor(theirs.id) : null}
-        showStatLine={showStatLine}
-        align="theirs"
-      />
+      {!solo && (
+        <SidePlayer
+          row={theirs}
+          stats={theirs?.id ? statsFor(theirs.id) : null}
+          showStatLine={showStatLine}
+          align="theirs"
+        />
+      )}
     </div>
   );
 }
@@ -128,9 +136,9 @@ export function SlotRow({ slot, mine, theirs, statsFor, showStatLine }) {
  * if the two ever disagree the panel is wrong about something, and a total that
  * silently borrowed the card's number would hide it.
  */
-export function Totals({ mine, theirs, myName, oppName }) {
+export function Totals({ mine, theirs, myName, oppName, solo = false }) {
   return (
-    <div className="gd-row gd-totals">
+    <div className={`gd-row gd-totals${solo ? " gd-row-solo" : ""}`}>
       <div className="gd-side gd-side-mine">
         <div className="gd-side-top">
           <span className="gd-name">{myName}</span>
@@ -141,15 +149,19 @@ export function Totals({ mine, theirs, myName, oppName }) {
         </div>
       </div>
       <div className="gd-slot ss-muted">now / proj</div>
-      <div className="gd-side gd-side-theirs">
-        <div className="gd-side-top">
-          <span className="gd-name">{oppName}</span>
-          <span className="gd-points">
-            <strong>{fmt(rowsTotal(theirs))}</strong>
-            <span className="gd-proj">{" / "}{fmt(rowsTotal(theirs, "projected"))}</span>
-          </span>
+      {/* On a bye there is no second total. Zero would be a number, and this
+          side has not scored it. */}
+      {!solo && (
+        <div className="gd-side gd-side-theirs">
+          <div className="gd-side-top">
+            <span className="gd-name">{oppName}</span>
+            <span className="gd-points">
+              <strong>{fmt(rowsTotal(theirs))}</strong>
+              <span className="gd-proj">{" / "}{fmt(rowsTotal(theirs, "projected"))}</span>
+            </span>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -164,13 +176,10 @@ function MatchupDetail({
   if (!detail?.mine?.length) {
     return <div className="gd-detail gd-detail-empty ss-muted">No lineup to show yet.</div>;
   }
-  if (!detail.theirs) {
-    return (
-      <div className="gd-detail gd-detail-empty ss-muted">
-        A bye week — there is no opposing lineup to compare against.
-      </div>
-    );
-  }
+  // A bye has no opposing lineup, which used to end the panel here. The lineup
+  // it does have is still worth reading — the score counts, and it is what a
+  // best-ball playoff judges the team on — so the panel is drawn one-sided.
+  const solo = !detail.theirs;
 
   const statsFor = (id) => statLines[String(id)] || null;
 
@@ -181,16 +190,23 @@ function MatchupDetail({
         theirs={detail.theirs}
         myName="You"
         oppName={oppName || "Opponent"}
+        solo={solo}
       />
+      {solo && (
+        <p className="gd-detail-note ss-muted">
+          A bye week — nobody to compare against, so this is your lineup alone.
+        </p>
+      )}
 
       {detail.mine.map((mine, index) => (
         <SlotRow
           key={`${detail.slots[index] || "slot"}-${index}`}
           slot={detail.slots[index]}
           mine={mine}
-          theirs={detail.theirs[index]}
+          theirs={solo ? null : detail.theirs[index]}
           statsFor={statsFor}
           showStatLine={showStatLines}
+          solo={solo}
         />
       ))}
 
@@ -201,7 +217,7 @@ function MatchupDetail({
         <div className="gd-legend">
           {["done", "live", "pre", "bye", "off"]
             .filter((state) =>
-              [...detail.mine, ...detail.theirs].some((row) => row?.state === state)
+              [...detail.mine, ...(detail.theirs || [])].some((row) => row?.state === state)
             )
             .map((state) => (
               <span className="gd-legend-item" key={state}>

@@ -302,3 +302,27 @@
   display: flex;
   align-items: center;
 }
+
+/* ── A bye week's panel ──
+   One side only. The grid loses its right-hand column rather than drawing it
+   empty: a column of dashes against every row reads as missing data, and a bye
+   is not missing anything. The slot pill stays where it is so the rows still
+   line up with the totals strip above them. */
+.gd-row-solo {
+  grid-template-columns: 1fr 3.25rem;
+}
+
+.gameday-card-expanded .gd-row-solo {
+  grid-template-columns: 1fr 4.5rem;
+}
+
+.gd-detail-note {
+  margin: 6px 0 0;
+  font-size: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .gd-row-solo {
+    grid-template-columns: 1fr 2.5rem;
+  }
+}
