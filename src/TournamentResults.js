@@ -3,6 +3,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import PlayoffLadderResults from './PlayoffLadderResults';
 import './TournamentResults.css';
 import { positionFill, positionLabel } from "./positionColors";
+import { tournamentLineup } from "./tournamentLineup";
 
 // Add a mock flag
 const mock = process.env.REACT_APP_MOCK === 'true';
@@ -126,7 +127,11 @@ function TournamentResults() {
             
             leagueInfoMap[leagueId] = {
               startingPositions,
-              rosterPositions: leagueData.roster_positions
+              rosterPositions: leagueData.roster_positions,
+              // Whether the league picks the lineup for you. It decides what a
+              // week is worth: best ball scores the best lineup available,
+              // where anywhere else the lineup as set is the score.
+              bestBall: leagueData.settings?.best_ball === 1,
             };
 
             // Step 2: Fetch rosters to map player_id to roster_id
@@ -287,13 +292,24 @@ function TournamentResults() {
               // Map player_id -> position and metadata
               playersToProcess.forEach(player => {
                 const playerId = player.id || player.sleeper_id || player.player_id;
-                const position = player.position || player.pos || 
-                               (Array.isArray(player.fantasy_positions) ? player.fantasy_positions[0] : undefined);
+                const fantasyPositions = Array.isArray(player.fantasy_positions)
+                  ? player.fantasy_positions
+                  : null;
+                const position = player.position || player.pos
+                               || (fantasyPositions ? fantasyPositions[0] : undefined);
                 const name = player.name || [player.first_name, player.last_name].filter(Boolean).join(' ').trim() || `Player ${playerId}`;
                 
                 if (playerId) {
                   positionMap[playerId] = position;
-                  metadataMap[playerId] = { name, position };
+                  // Every slot the player is eligible for, which is what a best
+                  // lineup has to know: a WR/TE fills a REC_FLEX that "WR"
+                  // alone would not admit him to.
+                  metadataMap[playerId] = {
+                    name,
+                    position,
+                    fantasyPositions: fantasyPositions
+                      || (position ? [position] : []),
+                  };
                 } else {
                   console.log('Missing id for player:', player);
                 }
@@ -346,373 +362,47 @@ function TournamentResults() {
     loadTournamentData();
   }, [tournamentId, getEffectiveWeek, fetchMatchupData]);
 
-  // Calculate optimal lineup points for a player based on their roster
-  // NOTE: This function is kept for potential future use, but currently we use getPlayerPointsSimple
-  // eslint-disable-next-line no-unused-vars
-  const getPlayerPointsOld = (player) => {
-    const leagueId = String(player.league);
-    const ownerId = String(player.playerid); // This is the owner_id, not a player_id
-    
-    console.log('getPlayerPoints called for:', { leagueId, ownerId, player });
-    
-    // Get roster_id for this owner
-    const leagueRosterMap = playerToRosterMap[leagueId];
-    if (!leagueRosterMap || !leagueRosterMap.rosterToOwner) {
-      console.log('No leagueRosterMap for leagueId:', leagueId, 'playerToRosterMap:', playerToRosterMap);
-      return 0;
-    }
-    
-    // Find roster_id by matching owner_id
-    const rosterId = Object.keys(leagueRosterMap.rosterToOwner).find(
-      rid => String(leagueRosterMap.rosterToOwner[rid]) === ownerId
-    );
-    
-    console.log('Found rosterId:', rosterId, 'for ownerId:', ownerId, 'rosterToOwner map:', leagueRosterMap.rosterToOwner);
-    
-    if (!rosterId) {
-      console.log('No rosterId found for ownerId:', ownerId);
-      return 0;
-    }
-    
-    // Get league info (roster positions)
-    const leagueData = leagueInfo[leagueId];
-    if (!leagueData || !leagueData.rosterPositions) {
-      console.log('No leagueData for leagueId:', leagueId, 'leagueInfo:', leagueInfo);
-      return 0;
-    }
-    
-    // Get matchup data for this league
-    const matchups = matchupData[leagueId];
-    if (!matchups || !Array.isArray(matchups)) {
-      console.log('No matchups for leagueId:', leagueId, 'matchupData:', matchupData);
-      return 0;
-    }
-    
-    // Find the matchup for this roster
-    const rosterMatchup = matchups.find(m => String(m.roster_id) === String(rosterId));
-    console.log('Found rosterMatchup:', rosterMatchup, 'looking for roster_id:', rosterId);
-    
-    if (!rosterMatchup || !rosterMatchup.players_points) {
-      console.log('No rosterMatchup or players_points for rosterId:', rosterId);
-      return 0;
-    }
-    
-    // Get all player points for this roster, but only include starters (exclude reserve and taxi)
-    const allPlayerPointsMap = rosterMatchup.players_points; // player_id -> points
-    const starters = rosterMatchup.starters || [];
-    const startersSet = new Set(starters.map(id => String(id)));
-    
-    // Filter to only include players that are in starters array
-    const playerPointsMap = {};
-    Object.entries(allPlayerPointsMap).forEach(([pid, points]) => {
-      if (startersSet.has(String(pid))) {
-        playerPointsMap[pid] = points;
-      }
-    });
-    
-    // Get roster positions (e.g., ["QB", "RB", "RB", "WR", "WR", "WR", "TE", "FLEX", "FLEX", "FLEX", "SUPER_FLEX", "BN", ...])
-    const rosterPositions = leagueData.rosterPositions;
-    const startingPositions = rosterPositions.filter(pos => pos !== 'BN');
-    
-    // Get all players for this roster with their points and positions (only starters)
-    const rosterPlayers = Object.entries(playerPointsMap)
-      .map(([pid, points]) => {
-        const position = playerPositions[pid];
-        return {
-          playerId: pid,
-          points: points || 0,
-          position: position || 'UNKNOWN'
-        };
-      })
-      .filter(p => p.points > 0); // Only players with points
-    
-    // Group players by position
-    const playersByPosition = {
-      QB: [],
-      RB: [],
-      WR: [],
-      TE: [],
-      DST: [],
-      K: []
-    };
-    
-    rosterPlayers.forEach(player => {
-      const pos = player.position;
-      if (playersByPosition[pos]) {
-        playersByPosition[pos].push(player);
-      }
-    });
-    
-    // Sort each position by points (descending)
-    Object.keys(playersByPosition).forEach(pos => {
-      playersByPosition[pos].sort((a, b) => b.points - a.points);
-    });
-    
-    // Build optimal lineup
-    let totalPoints = 0;
-    const usedPlayers = new Set();
-    
-    // Track position requirements
-    const positionCounts = {};
-    startingPositions.forEach(pos => {
-      if (pos !== 'BN') {
-        positionCounts[pos] = (positionCounts[pos] || 0) + 1;
-      }
-    });
-    
-    // Fill required positions first
-    Object.entries(positionCounts).forEach(([pos, count]) => {
-      if (pos === 'FLEX' || pos === 'SUPER_FLEX') {
-        return; // Handle flex positions separately
-      }
-      
-      const availablePlayers = playersByPosition[pos] || [];
-      for (let i = 0; i < count && i < availablePlayers.length; i++) {
-        const player = availablePlayers[i];
-        if (!usedPlayers.has(player.playerId)) {
-          totalPoints += player.points;
-          usedPlayers.add(player.playerId);
-        }
-      }
-    });
-    
-    // Fill FLEX positions (RB, WR, or TE)
-    const flexCount = positionCounts['FLEX'] || 0;
-    const flexEligible = [
-      ...playersByPosition.RB,
-      ...playersByPosition.WR,
-      ...playersByPosition.TE
-    ]
-      .filter(p => !usedPlayers.has(p.playerId))
-      .sort((a, b) => b.points - a.points);
-    
-    for (let i = 0; i < flexCount && i < flexEligible.length; i++) {
-      totalPoints += flexEligible[i].points;
-      usedPlayers.add(flexEligible[i].playerId);
-    }
-    
-    // Fill SUPER_FLEX positions (QB, RB, WR, or TE)
-    const superFlexCount = positionCounts['SUPER_FLEX'] || 0;
-    const superFlexEligible = [
-      ...playersByPosition.QB,
-      ...playersByPosition.RB,
-      ...playersByPosition.WR,
-      ...playersByPosition.TE
-    ]
-      .filter(p => !usedPlayers.has(p.playerId))
-      .sort((a, b) => b.points - a.points);
-    
-    for (let i = 0; i < superFlexCount && i < superFlexEligible.length; i++) {
-      totalPoints += superFlexEligible[i].points;
-      usedPlayers.add(superFlexEligible[i].playerId);
-    }
-    
-    console.log('Final totalPoints:', totalPoints, 'for player:', player);
-    return Math.round(totalPoints * 100) / 100; // Round to 2 decimal places
-  };
-
-  // Simplified version: just use the points field from matchup data directly
-  // This is the active function that replaces the complex optimal lineup calculation
-  const getPlayerPoints = (player) => {
-    const leagueId = String(player.league);
-    const ownerId = String(player.playerid); // This is the owner_id, not a player_id
-    
-    // Get roster_id for this owner
-    const leagueRosterMap = playerToRosterMap[leagueId];
-    if (!leagueRosterMap || !leagueRosterMap.rosterToOwner) {
-      return 0;
-    }
-    
-    // Find roster_id by matching owner_id
-    const rosterId = Object.keys(leagueRosterMap.rosterToOwner).find(
-      rid => String(leagueRosterMap.rosterToOwner[rid]) === ownerId
-    );
-    
-    if (!rosterId) {
-      return 0;
-    }
-    
-    // Get matchup data for this league
-    const matchups = matchupData[leagueId];
-    if (!matchups || !Array.isArray(matchups)) {
-      return 0;
-    }
-    
-    // Find the matchup for this roster
-    const rosterMatchup = matchups.find(m => String(m.roster_id) === String(rosterId));
-    
-    if (!rosterMatchup || rosterMatchup.points === undefined) {
-      return 0;
-    }
-    
-    // Use the points field directly from matchup data
-    return Math.round(rosterMatchup.points * 100) / 100; // Round to 2 decimal places
-  };
-
-  // Get optimal lineup and bench players for display
-  const getOptimalLineup = (player) => {
+  /**
+   * This entrant's week: the score, and the lineup it came from.
+   *
+   * Both from one place, because two answers to one question disagree. The
+   * score used to be `matchup.points` while the breakdown underneath was an
+   * optimal lineup worked out separately — and during a live week Sleeper's
+   * figure is the lineup as it currently stands, since it does not re-optimise
+   * a best-ball lineup until the week is over. Measured in Skarin BB60-5: the
+   * two agreed on all twelve rosters in the settled weeks 13 and 14, and on
+   * none of them in week 15 while it was being played.
+   */
+  const entrantWeek = (player) => {
     const leagueId = String(player.league);
     const ownerId = String(player.playerid);
-    
-    // Get roster_id for this owner
+
     const leagueRosterMap = playerToRosterMap[leagueId];
-    if (!leagueRosterMap || !leagueRosterMap.rosterToOwner) {
-      return { lineup: [], bench: [], totalPoints: 0 };
-    }
-    
-    // Find roster_id by matching owner_id
-    const rosterId = Object.keys(leagueRosterMap.rosterToOwner).find(
-      rid => String(leagueRosterMap.rosterToOwner[rid]) === ownerId
-    );
-    
-    if (!rosterId) {
-      return { lineup: [], bench: [], totalPoints: 0 };
-    }
-    
-    // Get league info (roster positions)
-    const leagueData = leagueInfo[leagueId];
-    if (!leagueData || !leagueData.rosterPositions) {
-      return { lineup: [], bench: [], totalPoints: 0 };
-    }
-    
-    // Get matchup data for this league
+    const rosterId = leagueRosterMap?.rosterToOwner
+      ? Object.keys(leagueRosterMap.rosterToOwner).find(
+          rid => String(leagueRosterMap.rosterToOwner[rid]) === ownerId
+        )
+      : null;
+    if (!rosterId) return tournamentLineup({});
+
     const matchups = matchupData[leagueId];
-    if (!matchups || !Array.isArray(matchups)) {
-      return { lineup: [], bench: [], totalPoints: 0 };
-    }
-    
-    // Find the matchup for this roster
-    const rosterMatchup = matchups.find(m => String(m.roster_id) === String(rosterId));
-    
-    if (!rosterMatchup || !rosterMatchup.players_points) {
-      return { lineup: [], bench: [], totalPoints: 0 };
-    }
-    
-    // Get all player points for this roster
-    const allPlayerPointsMap = rosterMatchup.players_points;
-    const starters = rosterMatchup.starters || [];
-    const startersSet = new Set(starters.map(id => String(id)));
-    
-    // Get roster positions
-    const rosterPositions = leagueData.rosterPositions;
-    const startingPositions = rosterPositions.filter(pos => pos !== 'BN');
-    
-    // Get all players for this roster with their points and positions (starters only for optimal lineup)
-    const starterPlayers = Object.entries(allPlayerPointsMap)
-      .filter(([pid]) => startersSet.has(String(pid))) // Only include starters
-      .map(([pid, points]) => {
-        const position = playerPositions[pid] || 'UNKNOWN';
-        return {
-          playerId: pid,
-          points: points || 0,
-          position: position
-        };
-      });
-    
-    // Get bench players (players NOT in starters array)
-    const benchPlayersList = Object.entries(allPlayerPointsMap)
-      .filter(([pid]) => !startersSet.has(String(pid))) // Only include non-starters
-      .map(([pid, points]) => {
-        const position = playerPositions[pid] || 'UNKNOWN';
-        return {
-          playerId: pid,
-          points: points || 0,
-          position: position
-        };
-      });
-    
-    // Group starter players by position for optimal lineup calculation
-    const playersByPosition = {
-      QB: [],
-      RB: [],
-      WR: [],
-      TE: [],
-      DST: [],
-      K: []
-    };
-    
-    starterPlayers.forEach(player => {
-      const pos = player.position;
-      if (playersByPosition[pos]) {
-        playersByPosition[pos].push(player);
-      }
+    const rosterMatchup = Array.isArray(matchups)
+      ? matchups.find(m => String(m.roster_id) === String(rosterId))
+      : null;
+    if (!rosterMatchup) return tournamentLineup({});
+
+    const leagueData = leagueInfo[leagueId] || {};
+    return tournamentLineup({
+      matchup: rosterMatchup,
+      rosterPositions: leagueData.rosterPositions,
+      bestBall: leagueData.bestBall,
+      positionsOf: (id) => playerMetadata[String(id)]?.fantasyPositions || [],
     });
-    
-    // Sort each position by points (descending)
-    Object.keys(playersByPosition).forEach(pos => {
-      playersByPosition[pos].sort((a, b) => b.points - a.points);
-    });
-    
-    // Build optimal lineup
-    const lineupPlayers = [];
-    const usedPlayers = new Set();
-    
-    // Track position requirements
-    const positionCounts = {};
-    startingPositions.forEach(pos => {
-      if (pos !== 'BN') {
-        positionCounts[pos] = (positionCounts[pos] || 0) + 1;
-      }
-    });
-    
-    // Fill required positions first
-    Object.entries(positionCounts).forEach(([pos, count]) => {
-      if (pos === 'FLEX' || pos === 'SUPER_FLEX') {
-        return; // Handle flex positions separately
-      }
-      
-      const availablePlayers = playersByPosition[pos] || [];
-      for (let i = 0; i < count && i < availablePlayers.length; i++) {
-        const player = availablePlayers[i];
-        if (!usedPlayers.has(player.playerId)) {
-          lineupPlayers.push({ ...player, slot: pos });
-          usedPlayers.add(player.playerId);
-        }
-      }
-    });
-    
-    // Fill FLEX positions (RB, WR, or TE)
-    const flexCount = positionCounts['FLEX'] || 0;
-    const flexEligible = [
-      ...playersByPosition.RB,
-      ...playersByPosition.WR,
-      ...playersByPosition.TE
-    ]
-      .filter(p => !usedPlayers.has(p.playerId))
-      .sort((a, b) => b.points - a.points);
-    
-    for (let i = 0; i < flexCount && i < flexEligible.length; i++) {
-      lineupPlayers.push({ ...flexEligible[i], slot: 'FLEX' });
-      usedPlayers.add(flexEligible[i].playerId);
-    }
-    
-    // Fill SUPER_FLEX positions (QB, RB, WR, or TE)
-    const superFlexCount = positionCounts['SUPER_FLEX'] || 0;
-    const superFlexEligible = [
-      ...playersByPosition.QB,
-      ...playersByPosition.RB,
-      ...playersByPosition.WR,
-      ...playersByPosition.TE
-    ]
-      .filter(p => !usedPlayers.has(p.playerId))
-      .sort((a, b) => b.points - a.points);
-    
-    for (let i = 0; i < superFlexCount && i < superFlexEligible.length; i++) {
-      lineupPlayers.push({ ...superFlexEligible[i], slot: 'SUPER_FLEX' });
-      usedPlayers.add(superFlexEligible[i].playerId);
-    }
-    
-    // Bench players are all players NOT in starters array, sorted by points
-    const benchPlayers = benchPlayersList.sort((a, b) => b.points - a.points);
-    
-    const totalPoints = lineupPlayers.reduce((sum, p) => sum + p.points, 0);
-    
-    return { 
-      lineup: lineupPlayers, 
-      bench: benchPlayers, 
-      totalPoints: Math.round(totalPoints * 100) / 100 
-    };
   };
+
+  const getPlayerPoints = (player) => entrantWeek(player).totalPoints;
+
+  const getOptimalLineup = (player) => entrantWeek(player);
 
   // Get player name from player ID
   const getPlayerName = (playerId) => {
