@@ -543,3 +543,10 @@
 .plr-lineup-benched {
   color: hsl(var(--muted-foreground));
 }
+
+/* Still to play: a dash rather than a nought, so the eye can pick out who is
+   left without reading every figure. Muted as well, since the row is about
+   what has not happened. */
+.plr-lineup-waiting {
+  color: hsl(var(--muted-foreground));
+}
