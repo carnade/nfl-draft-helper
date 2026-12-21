@@ -6,6 +6,7 @@ import {
   fetchLeagueWeek,
   fetchGameStates,
   fetchPlayerTeams,
+  bestBallPoints,
 } from "./playoffLive";
 
 // A playoff week as it is being played. The single-week tournament has always
@@ -268,7 +269,46 @@ describe("fetchLeagueWeek", () => {
   it("copes with either call answering with nothing", () => {
     const fetchImpl = jest.fn(jsonOf(null));
     return fetchLeagueWeek("L1", 15, fetchImpl).then((got) => {
-      expect(got).toEqual({ points: {}, players: {} });
+      expect(got).toEqual({
+        points: {}, players: {}, playerPoints: {},
+        bestBall: false, rosterPositions: [],
+      });
+    });
+  });
+
+  it("brings back what a best-ball total needs", () => {
+    const fetchImpl = jest.fn((url) => {
+      if (url.includes("/rosters")) {
+        return Promise.resolve({ json: () => Promise.resolve([
+          { roster_id: 1, owner_id: "a1", players: ["p1", "p2", "p3"] },
+        ]) });
+      }
+      if (url.includes("/matchups/")) {
+        return Promise.resolve({ json: () => Promise.resolve([
+          { roster_id: 1, points: 20, players_points: { p1: 20, p2: 9, p3: 14 } },
+        ]) });
+      }
+      return Promise.resolve({ json: () => Promise.resolve({
+        settings: { best_ball: 1 },
+        roster_positions: ["QB", "FLEX", "BN"],
+      }) });
+    });
+
+    return fetchLeagueWeek("L1", 15, fetchImpl).then((got) => {
+      expect(got.bestBall).toBe(true);
+      expect(got.rosterPositions).toEqual(["QB", "FLEX", "BN"]);
+      expect(got.playerPoints).toEqual({ a1: { p1: 20, p2: 9, p3: 14 } });
+    });
+  });
+
+  it("is not best ball when the league does not say so", () => {
+    const fetchImpl = jest.fn((url) =>
+      url.includes("/rosters") || url.includes("/matchups/")
+        ? Promise.resolve({ json: () => Promise.resolve([]) })
+        : Promise.resolve({ json: () => Promise.resolve({ settings: { best_ball: 0 } }) })
+    );
+    return fetchLeagueWeek("L1", 15, fetchImpl).then((got) => {
+      expect(got.bestBall).toBe(false);
     });
   });
 });
@@ -319,7 +359,7 @@ describe("fetchPlayerTeams", () => {
         { id: "p2", name: "Derrick Henry", position: "RB", team: "BAL" },
       ],
     }));
-    return fetchPlayerTeams(["p1", "p2"], "http://x", fetchImpl).then((teamOf) => {
+    return fetchPlayerTeams(["p1", "p2"], "http://x", fetchImpl).then(({ teamOf }) => {
       expect(teamOf).toEqual({ p1: "JAX", p2: "BAL" });
     });
   });
@@ -334,8 +374,8 @@ describe("fetchPlayerTeams", () => {
 
   it("asks for nothing when there is nothing to ask about", () => {
     const fetchImpl = jest.fn();
-    return fetchPlayerTeams([], "http://x", fetchImpl).then((teamOf) => {
-      expect(teamOf).toEqual({});
+    return fetchPlayerTeams([], "http://x", fetchImpl).then((got) => {
+      expect(got).toEqual({ teamOf: {}, positionsOf: {} });
       expect(fetchImpl).not.toHaveBeenCalled();
     });
   });
@@ -344,9 +384,70 @@ describe("fetchPlayerTeams", () => {
     const fetchImpl = jest.fn(jsonOf({
       players: [{ id: "p3", name: "Someone Unsigned", team: null }],
     }));
-    return fetchPlayerTeams(["p3"], "http://x", fetchImpl).then((teamOf) => {
+    return fetchPlayerTeams(["p3"], "http://x", fetchImpl).then(({ teamOf }) => {
       expect(teamOf).toEqual({ p3: null });
     });
+  });
+
+  it("brings back the slots a player can fill", () => {
+    const fetchImpl = jest.fn(jsonOf({
+      players: [
+        { id: "p1", position: "TE", fantasy_positions: ["TE", "QB"], team: "NO" },
+        // An older backend answers with neither; the primary position is the
+        // honest fallback and covers everyone who has only one.
+        { id: "p2", position: "RB", team: "ATL" },
+        { id: "p3", team: "SF" },
+      ],
+    }));
+    return fetchPlayerTeams(["p1", "p2", "p3"], "http://x", fetchImpl)
+      .then(({ positionsOf }) => {
+        expect(positionsOf).toEqual({ p1: ["TE", "QB"], p2: ["RB"], p3: [] });
+      });
+  });
+});
+
+describe("bestBallPoints", () => {
+  // Skarin BB60-5, week 15, Chukwuemeka's roster: Sleeper reported 123.04 while
+  // the best lineup available was 172.14 — which is what its own app showed and
+  // what Wednesday went on to store. `matchup.points` is the lineup as it
+  // stands, and Sleeper does not re-optimise a best-ball one until the week is
+  // over.
+  const league = (over = {}) => ({
+    bestBall: true,
+    rosterPositions: ["QB", "RB", "FLEX", "BN", "BN"],
+    players: { a1: ["qb1", "rb1", "rb2", "wr1"] },
+    playerPoints: { a1: { qb1: 30, rb1: 5, rb2: 20, wr1: 18 } },
+    points: { a1: 55 },
+    positionsOf: (id) => ({ qb1: ["QB"], rb1: ["RB"], rb2: ["RB"], wr1: ["WR"] }[id] || []),
+    ...over,
+  });
+
+  it("takes the best lineup, not the one that happens to be set", () => {
+    // QB 30 + the better RB 20 + WR 18 in the flex = 68, against the 55 that was
+    // started.
+    expect(bestBallPoints(league()).a1).toBeCloseTo(68, 2);
+  });
+
+  it("leaves a league that is not best ball exactly as Sleeper reported it", () => {
+    // There the lineup as set *is* the score, and the best one is a total
+    // nobody scored.
+    expect(bestBallPoints(league({ bestBall: false }))).toEqual({ a1: 55 });
+  });
+
+  it("never goes below what Sleeper says", () => {
+    // Once the week is settled the two agree. A roster whose players cannot all
+    // be placed must not come out under the lineup that was actually fielded.
+    const got = bestBallPoints(league({ points: { a1: 999 } }));
+    expect(got.a1).toBe(999);
+  });
+
+  it("falls back where it cannot tell which slots a player fills", () => {
+    expect(bestBallPoints(league({ positionsOf: null }))).toEqual({ a1: 55 });
+    expect(bestBallPoints(league({ rosterPositions: [] }))).toEqual({ a1: 55 });
+  });
+
+  it("copes with nothing at all", () => {
+    expect(bestBallPoints({})).toEqual({});
   });
 });
 
