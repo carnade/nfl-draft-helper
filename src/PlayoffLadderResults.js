@@ -7,6 +7,8 @@ import {
   fetchGameStates,
   fetchPlayerTeams,
 } from './playoffLive';
+import PositionPill from './PositionPill';
+import { tournamentLineup } from './tournamentLineup';
 import {
   playoffStateLabel,
   playoffFieldLabel,
@@ -35,6 +37,57 @@ function Points({ value }) {
     <span className="plr-points">
       {Number.isFinite(points) ? points.toFixed(1) : '—'}
     </span>
+  );
+}
+
+/**
+ * Where a live row's points came from: the lineup, then the bench.
+ *
+ * Points and nothing else. Gameday's per-player stat lines answer "how is he
+ * doing", which is a question about one game; this answers "where did the
+ * number come from", which is a question about one roster.
+ */
+function LineupBreakdown({ lineup, nameOf = {} }) {
+  if (!lineup || lineup.lineup.length === 0) return null;
+  const named = (id) => nameOf[String(id)] || id;
+  return (
+    <div className="plr-lineup">
+      <table className="plr-lineup-table">
+        <tbody>
+          {lineup.lineup.map((row, i) => (
+            <tr key={`${row.slot}-${row.playerId}-${i}`}>
+              <td className="plr-lineup-slot">
+                <PositionPill position={row.slot} />
+              </td>
+              <td className="plr-lineup-name">{named(row.playerId)}</td>
+              <td className="plr-lineup-points">{row.points.toFixed(1)}</td>
+            </tr>
+          ))}
+          <tr className="plr-lineup-total">
+            <td colSpan={2}>
+              {lineup.bestBall ? 'Best lineup' : 'Started'}
+            </td>
+            <td className="plr-lineup-points">{lineup.totalPoints.toFixed(1)}</td>
+          </tr>
+          {lineup.bench.length > 0 && (
+            <>
+              <tr className="plr-lineup-divide">
+                <td colSpan={3}>Bench</td>
+              </tr>
+              {lineup.bench.map((row, i) => (
+                <tr key={`bn-${row.playerId}-${i}`} className="plr-lineup-benched">
+                  <td className="plr-lineup-slot">
+                    <PositionPill position={row.position} />
+                  </td>
+                  <td className="plr-lineup-name">{named(row.playerId)}</td>
+                  <td className="plr-lineup-points">{row.points.toFixed(1)}</td>
+                </tr>
+              ))}
+            </>
+          )}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -101,7 +154,7 @@ function useLiveWeek(entry, baseUrl, reloadKey) {
             );
           });
 
-        const [gameStates, { teamOf, positionsOf }] = await Promise.all([
+        const [gameStates, { teamOf, positionsOf, nameOf }] = await Promise.all([
           fetchGameStates(entry.week, SEASON),
           fetchPlayerTeams(wanted, baseUrl),
         ]);
@@ -111,17 +164,35 @@ function useLiveWeek(entry, baseUrl, reloadKey) {
         // then its own figure is the lineup as it happens to stand. Worked out
         // here instead, the same way Wednesday will.
         const pointsByLeague = {};
+        const lineupsByLeague = {};
         ids.forEach((id, index) => {
-          pointsByLeague[id] = bestBallPoints({
-            ...perLeague[index],
-            positionsOf: (playerId) => positionsOf[String(playerId)] || [],
+          const league = perLeague[index];
+          const slots = (playerId) => positionsOf[String(playerId)] || [];
+          pointsByLeague[id] = bestBallPoints({ ...league, positionsOf: slots });
+
+          // The lineup behind each number, so a row can be opened to see where
+          // the points came from. Same function the single-week tournament's
+          // breakdown uses, so the two pages cannot disagree about what a
+          // roster scored or which lineup scored it.
+          lineupsByLeague[id] = {};
+          Object.keys(league.players || {}).forEach((owner) => {
+            lineupsByLeague[id][owner] = tournamentLineup({
+              matchup: (league.matchups || {})[owner],
+              rosterPositions: league.rosterPositions,
+              bestBall: league.bestBall,
+              positionsOf: slots,
+            });
           });
         });
 
         if (cancelled) return;
-        setLive(liveWeek(entry, {
-          pointsByLeague, rostersByLeague, teamOf, gameStates,
-        }));
+        const week = liveWeek(entry, {
+          pointsByLeague, rostersByLeague, lineupsByLeague, teamOf, gameStates,
+        });
+        // The names go on beside the week rather than inside the lineup rows:
+        // tournamentLineup answers what scored what, and an id is all it has to
+        // go on.
+        setLive(week ? { ...week, nameOf } : null);
       } catch (error) {
         // Live scores are a courtesy; the settled standings below do not
         // depend on them, so a failure shows nothing rather than an error.
@@ -144,6 +215,15 @@ function PlayoffLadderResults({ entry, baseUrl, reloadKey }) {
   const weeks = weeksPlayed(entry);
   const { weeks: columns, rows } = standingsTable(entry);
   const [openWeek, setOpenWeek] = useState(weeks[0] ?? null);
+  const [openRows, setOpenRows] = useState(() => new Set());
+
+  const toggleRow = (key) =>
+    setOpenRows((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   const field = (entry.participants || []).length;
   const header = {
@@ -186,19 +266,39 @@ function PlayoffLadderResults({ entry, baseUrl, reloadKey }) {
               : 'The cut is made Wednesday morning, because the NFL corrects stats into midweek and being eliminated cannot be undone.'}
           </p>
           <ol className="plr-week-list">
-            {live.rows.map((row, index) => (
+            {live.rows.map((row, index) => {
+              const key = participantKey(row);
+              const canOpen = !!row.lineup && row.lineup.lineup.length > 0;
+              const isOpen = canOpen && openRows.has(key);
+              return (
               <li
-                key={participantKey(row)}
+                key={key}
                 className={
-                  row.wouldAdvance
+                  (row.wouldAdvance
                     ? 'plr-week-row plr-prelim-in'
-                    : 'plr-week-row plr-prelim-out'
+                    : 'plr-week-row plr-prelim-out') +
+                  (canOpen ? ' plr-week-open' : '') +
+                  (isOpen ? ' plr-week-expanded' : '')
                 }
                 data-cut={
                   live.advancing != null && index + 1 === live.advancing
                     ? 'last'
                     : undefined
                 }
+                onClick={canOpen ? () => toggleRow(key) : undefined}
+                onKeyDown={
+                  canOpen
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggleRow(key);
+                        }
+                      }
+                    : undefined
+                }
+                role={canOpen ? 'button' : undefined}
+                tabIndex={canOpen ? 0 : undefined}
+                aria-expanded={canOpen ? isOpen : undefined}
               >
                 <span className="plr-week-rank">{row.rank}</span>
                 <span className="plr-week-name">{row.playername}</span>
@@ -231,8 +331,17 @@ function PlayoffLadderResults({ entry, baseUrl, reloadKey }) {
                     tied
                   </span>
                 )}
+                {canOpen && (
+                  <span className="plr-week-chevron" aria-hidden="true">
+                    {isOpen ? '\u25be' : '\u25b8'}
+                  </span>
+                )}
+                {isOpen && (
+                  <LineupBreakdown lineup={row.lineup} nameOf={live.nameOf} />
+                )}
               </li>
-            ))}
+              );
+            })}
           </ol>
         </div>
       )}
