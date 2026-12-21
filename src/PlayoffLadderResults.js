@@ -4,6 +4,7 @@ import {
   liveWeek,
   fetchLeagueWeek,
   bestBallPoints,
+  hasPlayed,
   fetchGameStates,
   fetchPlayerTeams,
 } from './playoffLive';
@@ -47,9 +48,18 @@ function Points({ value }) {
  * doing", which is a question about one game; this answers "where did the
  * number come from", which is a question about one roster.
  */
-function LineupBreakdown({ lineup, nameOf = {} }) {
+function LineupBreakdown({ lineup, nameOf = {}, teamOf = {}, gameStates = {} }) {
   if (!lineup || lineup.lineup.length === 0) return null;
   const named = (id) => nameOf[String(id)] || id;
+
+  // A dash for a player with nothing yet whose game is not over: easier to see
+  // who is still to come than to read a column of zeroes and work out which of
+  // them are real. A finished player who scored nothing keeps his 0.0, which is
+  // the distinction worth having.
+  const scored = (row) => {
+    if (row.points !== 0) return row.points.toFixed(1);
+    return hasPlayed(row.playerId, teamOf, gameStates) ? '0.0' : '—';
+  };
   return (
     <div className="plr-lineup">
       <table className="plr-lineup-table">
@@ -60,7 +70,21 @@ function LineupBreakdown({ lineup, nameOf = {} }) {
                 <PositionPill position={row.slot} />
               </td>
               <td className="plr-lineup-name">{named(row.playerId)}</td>
-              <td className="plr-lineup-points">{row.points.toFixed(1)}</td>
+              <td
+                className={
+                  'plr-lineup-points' +
+                  (hasPlayed(row.playerId, teamOf, gameStates)
+                    ? ''
+                    : ' plr-lineup-waiting')
+                }
+                title={
+                  hasPlayed(row.playerId, teamOf, gameStates)
+                    ? undefined
+                    : 'Still to play'
+                }
+              >
+                {scored(row)}
+              </td>
             </tr>
           ))}
           <tr className="plr-lineup-total">
@@ -80,7 +104,16 @@ function LineupBreakdown({ lineup, nameOf = {} }) {
                     <PositionPill position={row.position} />
                   </td>
                   <td className="plr-lineup-name">{named(row.playerId)}</td>
-                  <td className="plr-lineup-points">{row.points.toFixed(1)}</td>
+                  <td
+                    className={
+                      'plr-lineup-points' +
+                      (hasPlayed(row.playerId, teamOf, gameStates)
+                        ? ''
+                        : ' plr-lineup-waiting')
+                    }
+                  >
+                    {scored(row)}
+                  </td>
                 </tr>
               ))}
             </>
@@ -192,7 +225,9 @@ function useLiveWeek(entry, baseUrl, reloadKey) {
         // The names go on beside the week rather than inside the lineup rows:
         // tournamentLineup answers what scored what, and an id is all it has to
         // go on.
-        setLive(week ? { ...week, nameOf } : null);
+        // teamOf and gameStates go on too: a lineup row needs them to say
+        // whether a nought is a score or a player who has not kicked off.
+        setLive(week ? { ...week, nameOf, teamOf, gameStates } : null);
       } catch (error) {
         // Live scores are a courtesy; the settled standings below do not
         // depend on them, so a failure shows nothing rather than an error.
@@ -337,7 +372,12 @@ function PlayoffLadderResults({ entry, baseUrl, reloadKey }) {
                   </span>
                 )}
                 {isOpen && (
-                  <LineupBreakdown lineup={row.lineup} nameOf={live.nameOf} />
+                  <LineupBreakdown
+                    lineup={row.lineup}
+                    nameOf={live.nameOf}
+                    teamOf={live.teamOf}
+                    gameStates={live.gameStates}
+                  />
                 )}
               </li>
               );

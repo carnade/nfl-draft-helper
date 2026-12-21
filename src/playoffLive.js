@@ -74,20 +74,27 @@ export function rankLive(rows) {
  * come. A player on a bye counts as played — nothing more is coming from them,
  * which is what the number is for.
  */
+/**
+ * Whether this player's week is over, so nothing more is coming from them.
+ *
+ * No team at all means a free agent or an id we cannot resolve, and a team with
+ * no game state means no game this week — nothing is coming from either, so
+ * both count as done.
+ *
+ * One rule for the counter and for the lineup behind it: "16 of 19 played" with
+ * a lineup showing four players still to come would be two answers to the same
+ * question.
+ */
+export function hasPlayed(playerId, teamOf = {}, gameStates = {}) {
+  const team = teamOf[String(playerId)];
+  if (!team) return true;
+  const state = gameStates[team];
+  return state === "done" || state === undefined;
+}
+
 export function rosterProgress(playerIds, teamOf, gameStates) {
   const ids = playerIds || [];
-  let played = 0;
-  ids.forEach((id) => {
-    const team = teamOf[id];
-    // No team at all means a free agent or an id we cannot resolve: nothing is
-    // coming from them either.
-    if (!team) {
-      played += 1;
-      return;
-    }
-    const state = gameStates[team];
-    if (state === "done" || state === undefined) played += 1;
-  });
+  const played = ids.filter((id) => hasPlayed(id, teamOf, gameStates)).length;
   return { played, total: ids.length };
 }
 

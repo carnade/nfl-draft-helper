@@ -7,6 +7,7 @@ import {
   fetchGameStates,
   fetchPlayerTeams,
   bestBallPoints,
+  hasPlayed,
 } from "./playoffLive";
 
 // A playoff week as it is being played. The single-week tournament has always
@@ -542,5 +543,47 @@ describe("player names for a lineup", () => {
       expect(nameOf.p2).toBeNull();
       expect("p2" in nameOf).toBe(true);
     });
+  });
+});
+
+describe("hasPlayed", () => {
+  // One rule for the "16 of 19 played" counter and for the dashes in the lineup
+  // behind it. Two would be two answers to the same question.
+  const teamOf = { p1: "MIN", p2: "GB", p3: "DAL", p4: null, p5: "NYJ" };
+  const gameStates = { MIN: "done", GB: "live", DAL: "pre" };
+
+  it("is done for a finished game", () => {
+    expect(hasPlayed("p1", teamOf, gameStates)).toBe(true);
+  });
+
+  it("is not done while the game is on or still to come", () => {
+    expect(hasPlayed("p2", teamOf, gameStates)).toBe(false);
+    expect(hasPlayed("p3", teamOf, gameStates)).toBe(false);
+  });
+
+  it("counts a player with no team as done", () => {
+    // A free agent, or an id that could not be resolved: nothing is coming from
+    // them either.
+    expect(hasPlayed("p4", teamOf, gameStates)).toBe(true);
+    expect(hasPlayed("nobody", teamOf, gameStates)).toBe(true);
+  });
+
+  it("counts a team with no game this week as done", () => {
+    // NYJ are on a bye: a nought there is a score, not a wait.
+    expect(hasPlayed("p5", teamOf, gameStates)).toBe(true);
+  });
+
+  it("agrees with the counter, by construction", () => {
+    const ids = ["p1", "p2", "p3", "p4", "p5"];
+    const progress = rosterProgress(ids, teamOf, gameStates);
+    expect(progress).toEqual({ played: 3, total: 5 });
+    expect(ids.filter((id) => hasPlayed(id, teamOf, gameStates))).toHaveLength(
+      progress.played
+    );
+  });
+
+  it("copes with nothing to go on", () => {
+    expect(hasPlayed("p1")).toBe(true);
+    expect(hasPlayed("p1", {}, {})).toBe(true);
   });
 });
