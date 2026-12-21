@@ -3,6 +3,7 @@ import { SEASON } from './contenderLoad';
 import {
   liveWeek,
   fetchLeagueWeek,
+  bestBallPoints,
   fetchGameStates,
   fetchPlayerTeams,
 } from './playoffLive';
@@ -85,10 +86,8 @@ function useLiveWeek(entry, baseUrl, reloadKey) {
           ids.map((id) => fetchLeagueWeek(id, entry.week))
         );
 
-        const pointsByLeague = {};
         const rostersByLeague = {};
         ids.forEach((id, index) => {
-          pointsByLeague[id] = perLeague[index].points;
           rostersByLeague[id] = perLeague[index].players;
         });
 
@@ -102,10 +101,22 @@ function useLiveWeek(entry, baseUrl, reloadKey) {
             );
           });
 
-        const [gameStates, teamOf] = await Promise.all([
+        const [gameStates, { teamOf, positionsOf }] = await Promise.all([
           fetchGameStates(entry.week, SEASON),
           fetchPlayerTeams(wanted, baseUrl),
         ]);
+
+        // A best-ball score is the best lineup the roster could field, and
+        // Sleeper does not re-optimise one until the week is over — so until
+        // then its own figure is the lineup as it happens to stand. Worked out
+        // here instead, the same way Wednesday will.
+        const pointsByLeague = {};
+        ids.forEach((id, index) => {
+          pointsByLeague[id] = bestBallPoints({
+            ...perLeague[index],
+            positionsOf: (playerId) => positionsOf[String(playerId)] || [],
+          });
+        });
 
         if (cancelled) return;
         setLive(liveWeek(entry, {

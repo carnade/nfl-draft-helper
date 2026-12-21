@@ -11,6 +11,7 @@
 // NFL corrects stats into midweek and elimination cannot be undone.
 
 import { gameStatesByTeam } from "./gamedayOutcome";
+import { bestLineupSlots } from "./bestLineup";
 
 const SLEEPER = "https://api.sleeper.app/v1";
 const GRAPHQL = "https://sleeper.com/graphql";
@@ -143,11 +144,29 @@ export function liveWeek(entry, { pointsByLeague, rostersByLeague, teamOf, gameS
 // holding the link. That rules out Sleeper's GraphQL matchup legs, which is why
 // player teams come from our own backend rather than from a player_map.
 
-/** A league's week: {owner_id: points} and {owner_id: [player ids]}. */
+/**
+ * A league's week: {owner_id: points}, {owner_id: [player ids]} and, in a
+ * best-ball league, {owner_id: {player id: points}} so the best lineup can be
+ * worked out rather than taken on trust.
+ *
+ * Why it cannot be taken on trust: `matchup.points` is the sum of the lineup as
+ * it currently stands, and **Sleeper does not re-optimise a best-ball lineup
+ * until the week is over**. Measured in Skarin BB60-5: in weeks 13 and 14, both
+ * settled, `points` equalled the best lineup on all twelve rosters to the cent.
+ * In week 15, still being played, all twelve were short — Chukwuemeka's roster
+ * read 123.04 against a best lineup of 172.14, and 172.14 is what the Sleeper
+ * app showed and what Wednesday went on to store.
+ *
+ * So the live figure is computed the way the settled one will be. The league's
+ * own shape is needed for that, which is the extra request.
+ */
 export async function fetchLeagueWeek(leagueId, week, fetchImpl = fetch) {
-  const [rosters, matchups] = await Promise.all([
+  const [rosters, matchups, league] = await Promise.all([
     fetchImpl(`${SLEEPER}/league/${leagueId}/rosters`).then((r) => r.json()),
     fetchImpl(`${SLEEPER}/league/${leagueId}/matchups/${week}`).then((r) => r.json()),
+    fetchImpl(`${SLEEPER}/league/${leagueId}`)
+      .then((r) => r.json())
+      .catch(() => null),
   ]);
 
   const ownerOf = {};
@@ -159,12 +178,58 @@ export async function fetchLeagueWeek(leagueId, week, fetchImpl = fetch) {
   });
 
   const points = {};
+  const playerPoints = {};
   (Array.isArray(matchups) ? matchups : []).forEach((matchup) => {
     const owner = ownerOf[matchup?.roster_id];
-    if (owner) points[owner] = asNumber(matchup.points);
+    if (!owner) return;
+    points[owner] = asNumber(matchup.points);
+    playerPoints[owner] = matchup.players_points || {};
   });
 
-  return { points, players: playersOf };
+  return {
+    points,
+    players: playersOf,
+    playerPoints,
+    // Only a best-ball league gets its lineup chosen for it. Anywhere else the
+    // lineup as set is the score, and the best one would be a total nobody
+    // scored.
+    bestBall: league?.settings?.best_ball === 1,
+    rosterPositions: league?.roster_positions || [],
+  };
+}
+
+/**
+ * What a best-ball roster is really worth this week: its best lineup.
+ *
+ * The same optimiser the Start/Sit reshuffle and Gameday's "max" use, which
+ * reproduces Sleeper's own settled figures exactly — 24 of 24 rosters across two
+ * finished weeks. Given a non-best-ball league, or no way to tell which slots a
+ * player fills, it hands back the figure Sleeper gave rather than guessing.
+ */
+export function bestBallPoints({
+  bestBall,
+  rosterPositions,
+  players,
+  playerPoints,
+  points,
+  positionsOf,
+}) {
+  if (!bestBall || !(rosterPositions || []).length || !positionsOf) return points || {};
+
+  const out = { ...(points || {}) };
+  Object.keys(players || {}).forEach((owner) => {
+    const best = bestLineupSlots({
+      rosterPositions,
+      players: players[owner] || [],
+      playerPoints: (playerPoints || {})[owner] || {},
+      positionsOf,
+    });
+    // Never below what Sleeper says. Once the week is settled the two agree,
+    // and a roster we cannot place every player in must not come out lower than
+    // the lineup that was actually fielded.
+    if (best && best.total > asNumber(out[owner])) out[owner] = best.total;
+  });
+  return out;
 }
 
 /** team → "done" | "live" | "pre" | "off", for every game in the week. */
@@ -181,10 +246,17 @@ export async function fetchGameStates(week, season, fetchImpl = fetch) {
   return gameStatesByTeam(json?.data?.scores || []);
 }
 
-/** player id → NFL team, from our own backend. */
+/**
+ * player id → {team, positions}, from our own backend.
+ *
+ * The team says which game a player is in and so whether they have played; the
+ * positions say which slots they can fill, which is what makes a best-ball total
+ * computable. `fantasy_positions` rather than the primary one: a WR/TE fills a
+ * REC_FLEX that "WR" alone would not admit him to.
+ */
 export async function fetchPlayerTeams(playerIds, baseUrl, fetchImpl = fetch) {
   const ids = [...new Set(playerIds || [])];
-  if (ids.length === 0) return {};
+  if (ids.length === 0) return { teamOf: {}, positionsOf: {} };
   const res = await fetchImpl(`${baseUrl}/getplayers/bestball`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -192,8 +264,16 @@ export async function fetchPlayerTeams(playerIds, baseUrl, fetchImpl = fetch) {
   });
   const body = await res.json();
   const teamOf = {};
+  const positionsOf = {};
   (body?.players || []).forEach((player) => {
-    if (player?.id) teamOf[String(player.id)] = player.team || null;
+    if (!player?.id) return;
+    const id = String(player.id);
+    teamOf[id] = player.team || null;
+    // An older backend returns neither; the primary position is the honest
+    // fallback and covers every player who has only one.
+    const positions = player.fantasy_positions
+      || (player.position ? [player.position] : []);
+    positionsOf[id] = positions;
   });
-  return teamOf;
+  return { teamOf, positionsOf };
 }
