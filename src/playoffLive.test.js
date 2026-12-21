@@ -270,7 +270,7 @@ describe("fetchLeagueWeek", () => {
     const fetchImpl = jest.fn(jsonOf(null));
     return fetchLeagueWeek("L1", 15, fetchImpl).then((got) => {
       expect(got).toEqual({
-        points: {}, players: {}, playerPoints: {},
+        points: {}, players: {}, playerPoints: {}, matchups: {},
         bestBall: false, rosterPositions: [],
       });
     });
@@ -298,6 +298,8 @@ describe("fetchLeagueWeek", () => {
       expect(got.bestBall).toBe(true);
       expect(got.rosterPositions).toEqual(["QB", "FLEX", "BN"]);
       expect(got.playerPoints).toEqual({ a1: { p1: 20, p2: 9, p3: 14 } });
+      // The row whole, for the lineup behind the score.
+      expect(got.matchups.a1.roster_id).toBe(1);
     });
   });
 
@@ -375,7 +377,7 @@ describe("fetchPlayerTeams", () => {
   it("asks for nothing when there is nothing to ask about", () => {
     const fetchImpl = jest.fn();
     return fetchPlayerTeams([], "http://x", fetchImpl).then((got) => {
-      expect(got).toEqual({ teamOf: {}, positionsOf: {} });
+      expect(got).toEqual({ teamOf: {}, positionsOf: {}, nameOf: {} });
       expect(fetchImpl).not.toHaveBeenCalled();
     });
   });
@@ -478,5 +480,67 @@ describe("liveWeek when player teams cannot be resolved", () => {
     const anna = live.rows.find((r) => r.playername === "anna");
     // p2 is unresolvable, so it counts as nothing-left-to-come; p1 is done.
     expect(anna.progress).toEqual({ played: 2, total: 2 });
+  });
+});
+
+describe("the lineup on a live row", () => {
+  // A row can be opened to see where its points came from, which means the
+  // lineup has to reach it. Same shape the single-week tournament's breakdown
+  // uses, so the two pages cannot disagree about what a roster scored.
+  const entry = {
+    status: "running",
+    week: 15,
+    start_week: 15,
+    advance_counts: [2],
+    participants: [
+      { league: "L1", playerid: "a1", playername: "anna", league_name: "Alpha" },
+      { league: "L1", playerid: "a2", playername: "bjorn", league_name: "Alpha" },
+    ],
+  };
+
+  const live = (lineupsByLeague) =>
+    liveWeek(entry, {
+      pointsByLeague: { L1: { a1: 120, a2: 90 } },
+      rostersByLeague: { L1: { a1: ["p1"], a2: ["p2"] } },
+      lineupsByLeague,
+      teamOf: { p1: "MIN", p2: "GB" },
+      gameStates: { MIN: "done", GB: "done" },
+    });
+
+  it("reaches the row it belongs to", () => {
+    const lineup = { lineup: [{ playerId: "p1", points: 20, slot: "QB" }], bench: [], totalPoints: 20 };
+    const got = live({ L1: { a1: lineup } });
+    const anna = got.rows.find((r) => r.playerid === "a1");
+    expect(anna.lineup).toBe(lineup);
+  });
+
+  it("is null for a row whose lineup could not be worked out", () => {
+    // Which is what keeps the row closed rather than opening onto nothing.
+    const got = live({ L1: {} });
+    expect(got.rows.every((r) => r.lineup === null)).toBe(true);
+  });
+
+  it("is null when no lineups were passed at all", () => {
+    expect(live(undefined).rows.every((r) => r.lineup === null)).toBe(true);
+  });
+});
+
+describe("player names for a lineup", () => {
+  it("come back beside the teams and positions", () => {
+    // An id on its own says nothing, and tournamentLineup has only ids to go on.
+    const fetchImpl = jest.fn(jsonOf({
+      players: [{ id: "p1", name: "Jordan Love", position: "QB", team: "GB" }],
+    }));
+    return fetchPlayerTeams(["p1"], "http://x", fetchImpl).then(({ nameOf }) => {
+      expect(nameOf).toEqual({ p1: "Jordan Love" });
+    });
+  });
+
+  it("is null rather than missing where the backend gives none", () => {
+    const fetchImpl = jest.fn(jsonOf({ players: [{ id: "p2", team: "GB" }] }));
+    return fetchPlayerTeams(["p2"], "http://x", fetchImpl).then(({ nameOf }) => {
+      expect(nameOf.p2).toBeNull();
+      expect("p2" in nameOf).toBe(true);
+    });
   });
 });

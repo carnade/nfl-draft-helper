@@ -473,3 +473,73 @@
   padding-bottom: 0.45rem;
   margin-bottom: 0.1rem;
 }
+
+/* ── THE LINEUP BEHIND A LIVE ROW ──
+   A row opens onto where its points came from. Points only: Gameday's
+   per-player stat lines answer "how is he doing", which is about one game,
+   where this answers "where did the number come from", which is about one
+   roster. */
+.plr-week-open {
+  cursor: pointer;
+}
+
+.plr-week-open:hover {
+  background: hsl(var(--muted) / 0.35);
+}
+
+.plr-week-chevron {
+  margin-left: auto;
+  font-size: 0.7rem;
+  color: hsl(var(--muted-foreground));
+}
+
+.plr-lineup {
+  /* The row is a flex line; the panel takes a line of its own under it. */
+  flex-basis: 100%;
+  margin: 6px 0 2px;
+  padding-top: 6px;
+  border-top: 1px solid hsl(var(--border));
+  cursor: default;
+}
+
+.plr-lineup-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.plr-lineup-table td {
+  padding: 2px 6px;
+}
+
+.plr-lineup-slot {
+  width: 3rem;
+}
+
+.plr-lineup-name {
+  width: auto;
+}
+
+.plr-lineup-points {
+  text-align: right;
+  width: 4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.plr-lineup-total td {
+  border-top: 1px solid hsl(var(--border));
+  font-weight: 600;
+  padding-top: 4px;
+}
+
+.plr-lineup-divide td {
+  padding-top: 8px;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: hsl(var(--muted-foreground));
+}
+
+.plr-lineup-benched {
+  color: hsl(var(--muted-foreground));
+}

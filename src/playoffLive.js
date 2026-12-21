@@ -97,7 +97,10 @@ export function rosterProgress(playerIds, teamOf, gameStates) {
  * Null when no team has scored anything, which is the honest answer before the
  * week's first kickoff — a table of twenty zeroes is noise, not information.
  */
-export function liveWeek(entry, { pointsByLeague, rostersByLeague, teamOf, gameStates }) {
+export function liveWeek(
+  entry,
+  { pointsByLeague, rostersByLeague, lineupsByLeague, teamOf, gameStates }
+) {
   if (!entry || entry.status !== "running") return null;
 
   const week = asNumber(entry.week, null);
@@ -125,6 +128,11 @@ export function liveWeek(entry, { pointsByLeague, rostersByLeague, teamOf, gameS
       progress: knowTeams
         ? rosterProgress(roster || [], teamOf, gameStates || {})
         : null,
+      // The lineup behind the number, for a row that can be opened. Null where
+      // it could not be worked out, which is what keeps the row closed rather
+      // than opening onto nothing.
+      lineup:
+        ((lineupsByLeague || {})[participant.league] || {})[participant.playerid] || null,
     };
   });
 
@@ -179,17 +187,22 @@ export async function fetchLeagueWeek(leagueId, week, fetchImpl = fetch) {
 
   const points = {};
   const playerPoints = {};
+  const byOwner = {};
   (Array.isArray(matchups) ? matchups : []).forEach((matchup) => {
     const owner = ownerOf[matchup?.roster_id];
     if (!owner) return;
     points[owner] = asNumber(matchup.points);
     playerPoints[owner] = matchup.players_points || {};
+    // The row whole as well as summed: the lineup behind the score needs its
+    // starters and its slot order, which only the row has.
+    byOwner[owner] = matchup;
   });
 
   return {
     points,
     players: playersOf,
     playerPoints,
+    matchups: byOwner,
     // Only a best-ball league gets its lineup chosen for it. Anywhere else the
     // lineup as set is the score, and the best one would be a total nobody
     // scored.
@@ -256,7 +269,7 @@ export async function fetchGameStates(week, season, fetchImpl = fetch) {
  */
 export async function fetchPlayerTeams(playerIds, baseUrl, fetchImpl = fetch) {
   const ids = [...new Set(playerIds || [])];
-  if (ids.length === 0) return { teamOf: {}, positionsOf: {} };
+  if (ids.length === 0) return { teamOf: {}, positionsOf: {}, nameOf: {} };
   const res = await fetchImpl(`${baseUrl}/getplayers/bestball`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -265,15 +278,18 @@ export async function fetchPlayerTeams(playerIds, baseUrl, fetchImpl = fetch) {
   const body = await res.json();
   const teamOf = {};
   const positionsOf = {};
+  const nameOf = {};
   (body?.players || []).forEach((player) => {
     if (!player?.id) return;
     const id = String(player.id);
     teamOf[id] = player.team || null;
+    // For the lineup behind a score, where an id on its own says nothing.
+    nameOf[id] = player.name || null;
     // An older backend returns neither; the primary position is the honest
     // fallback and covers every player who has only one.
     const positions = player.fantasy_positions
       || (player.position ? [player.position] : []);
     positionsOf[id] = positions;
   });
-  return { teamOf, positionsOf };
+  return { teamOf, positionsOf, nameOf };
 }
