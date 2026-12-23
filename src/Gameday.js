@@ -16,6 +16,7 @@ import {
   gamedaySections,
   placementTag,
   playoffRound,
+  stillPlayingFor,
 } from "./playoffBracket";
 import {
   weekToShow,
@@ -1148,7 +1149,15 @@ export default function Gameday() {
                 what the heading cannot say: which league is playing for what,
                 and whether the other side is known yet. */}
             {(placementTag(playoff) || playoff?.awaitingOpponent) && (
-              <div className={`gd-bracket gd-bracket-${playoff.bracket}`}>
+              /* Coloured by whether it is still being played for rather than
+                 by the bracket it sits in: a fifth-place game is in the winners
+                 bracket and decides nothing, and gold against a grey heading
+                 would say the opposite. */
+              <div
+                className={`gd-bracket gd-bracket-${
+                  stillPlayingFor(playoff) ? "in" : "out"
+                }`}
+              >
                 {placementTag(playoff) && (
                   <span className="gd-bracket-stake">{placementTag(playoff)}</span>
                 )}
@@ -1492,7 +1501,7 @@ export default function Gameday() {
               <h3 className="gameday-section-title">
                 {section.title}
                 {section.detail && (
-                  <span className={`gameday-section-bracket gd-bracket-${section.bracket}`}>
+                  <span className={`gameday-section-bracket gd-bracket-${section.group}`}>
                     {section.detail}
                   </span>
                 )}
