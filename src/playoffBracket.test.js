@@ -6,6 +6,7 @@ import {
   gamedaySections,
   roundLabel,
   placementTag,
+  stillPlayingFor,
 } from "./playoffBracket";
 
 // The real brackets, read from Sleeper on 2026-12-19.
@@ -206,10 +207,11 @@ describe("inBracket", () => {
 describe("gamedaySections", () => {
   // Four headings during the playoffs rather than a filter: nothing is hidden,
   // and the leagues with something at stake are where the eye already is.
-  const league = (leagueName, leagueType, bracket, state = "playing", round = 1) => ({
+  const league = (leagueName, leagueType, bracket, state = "playing", round = 1,
+                  placement = null) => ({
     leagueName,
     leagueType,
-    playoff: bracket ? { bracket, state, round } : null,
+    playoff: bracket ? { bracket, state, round, placement } : null,
   });
 
   // The heading is read as one line; these are its two coloured halves.
@@ -224,29 +226,42 @@ describe("gamedaySections", () => {
       league("Money Mills", "Redraft", "championship"),
     ]);
     expect(sections.map(heading)).toEqual([
-      "Dynasty · Championship · round 1",
-      "Redraft · Championship · round 1",
-      "Dynasty · Consolation · round 1",
-      "Redraft · Consolation · round 1",
+      "Dynasty · Playoffs · round 1",
+      "Redraft · Playoffs · round 1",
+      "Dynasty · Out of the playoffs",
+      "Redraft · Out of the playoffs",
     ]);
-    // Split in two so the bracket half can be coloured on its own.
+    // Split in two so the second half can be coloured on its own.
     expect(sections[0].title).toBe("Dynasty");
-    expect(sections[0].detail).toBe("Championship · round 1");
-    expect(sections[0].bracket).toBe("championship");
+    expect(sections[0].detail).toBe("Playoffs · round 1");
+    expect(sections[0].group).toBe("in");
+    // No round against a team that is out: the number says nothing it wants.
+    expect(sections[2].detail).toBe("Out of the playoffs");
   });
 
   it("puts what is still being played above what is not", () => {
-    // Within a section: playing, then a bye, then knocked out. A card with
-    // nothing left to decide does not want the top of the list.
+    // Within a section: playing, then a bye, then a round the bracket has not
+    // resolved. A card with less to decide does not want the top of the list.
     const sections = gamedaySections([
-      league("Out", "Dynasty", "championship", "out"),
+      league("Pending", "Dynasty", "championship", "pending"),
       league("Bye", "Dynasty", "championship", "bye"),
       league("Playing", "Dynasty", "championship", "playing"),
     ]);
     expect(sections[0].items.map((l) => l.leagueName)).toEqual([
       "Playing",
       "Bye",
-      "Out",
+      "Pending",
+    ]);
+  });
+
+  it("puts a knocked-out team under the other heading entirely", () => {
+    const sections = gamedaySections([
+      league("Out", "Dynasty", "championship", "out"),
+      league("Playing", "Dynasty", "championship", "playing"),
+    ]);
+    expect(sections.map((x) => [x.detail, x.items.map((l) => l.leagueName)])).toEqual([
+      ["Playoffs · round 1", ["Playing"]],
+      ["Out of the playoffs", ["Out"]],
     ]);
   });
 
@@ -257,9 +272,9 @@ describe("gamedaySections", () => {
       league("No playoffs here", "Redraft", null),
       league("In it", "Dynasty", "championship"),
     ]);
-    expect(sections.map(heading)).toEqual(["Dynasty · Championship · round 1", "Redraft"]);
+    expect(sections.map(heading)).toEqual(["Dynasty · Playoffs · round 1", "Redraft"]);
     expect(sections[1].detail).toBeNull();
-    expect(sections[1].bracket).toBeNull();
+    expect(sections[1].group).toBeNull();
   });
 
   it("is the two it has always been outside the playoffs", () => {
@@ -295,7 +310,7 @@ describe("gamedaySections", () => {
 describe("the round in the heading", () => {
   const league = (leagueType, bracket, round) => ({
     leagueType,
-    playoff: { bracket, state: "playing", round },
+    playoff: { bracket, state: "playing", round, placement: null },
   });
 
   it("names the one round the whole section is in", () => {
@@ -303,7 +318,7 @@ describe("the round in the heading", () => {
       league("Dynasty", "championship", 1),
       league("Dynasty", "championship", 1),
     ]);
-    expect(section.detail).toBe("Championship · round 1");
+    expect(section.detail).toBe("Playoffs · round 1");
   });
 
   it("says the span when a league is further along than the rest", () => {
@@ -313,14 +328,14 @@ describe("the round in the heading", () => {
       league("Dynasty", "championship", 1),
       league("Dynasty", "championship", 2),
     ]);
-    expect(section.detail).toBe("Championship · rounds 1–2");
+    expect(section.detail).toBe("Playoffs · rounds 1–2");
   });
 
   it("leaves the round out when there is none to give", () => {
     const [section] = gamedaySections([
-      { leagueType: "Dynasty", playoff: { bracket: "championship", state: "out" } },
+      { leagueType: "Dynasty", playoff: { bracket: "championship", state: "pending" } },
     ]);
-    expect(section.detail).toBe("Championship");
+    expect(section.detail).toBe("Playoffs");
   });
 });
 
@@ -392,16 +407,101 @@ describe("an undecided bracket is not an elimination", () => {
     expect(after(3, 17).state).toBe("pending");
   });
 
-  it("sorts an undecided card above a knocked-out one", () => {
+  it("keeps an undecided card with the teams still in it", () => {
+    // And a knocked-out one with the teams that are not: the bracket lagging is
+    // not a result, and the two belong under different headings.
     const sections = gamedaySections([
       { leagueType: "Dynasty", playoff: { bracket: "championship", state: "out", round: 2 } },
       { leagueType: "Dynasty", playoff: { bracket: "championship", state: "pending", round: 2 } },
       { leagueType: "Dynasty", playoff: { bracket: "championship", state: "bye", round: 2 } },
     ]);
-    expect(sections[0].items.map((i) => i.playoff.state)).toEqual([
-      "bye",
-      "pending",
-      "out",
+    expect(sections[0].items.map((i) => i.playoff.state)).toEqual(["bye", "pending"]);
+    expect(sections[1].items.map((i) => i.playoff.state)).toEqual(["out"]);
+  });
+});
+
+describe("stillPlayingFor", () => {
+  // Grouping by what is at stake, not by which bracket Sleeper filed a team
+  // under. In a six-team bracket a round-one loser stays in the *winners*
+  // bracket playing off for fifth, which decides nothing — Trötta Farsor's own
+  // bracket on 23 December: {"m":2,"r":1,"l":9,"w":6} then
+  // {"p":5,"m":5,"r":2,"t1":3,"t2":9}.
+  const at = (over) => ({
+    bracket: "championship", state: "playing", round: 2, placement: null, ...over,
+  });
+
+  it("is the road to the final", () => {
+    expect(stillPlayingFor(at({ round: 1 }))).toBe(true);
+    expect(stillPlayingFor(at({ round: 2 }))).toBe(true);
+  });
+
+  it("is the final and the third-place game", () => {
+    expect(stillPlayingFor(at({ round: 3, placement: 1 }))).toBe(true);
+    expect(stillPlayingFor(at({ round: 3, placement: 3 }))).toBe(true);
+  });
+
+  it("is not the fifth-place game, bracket or no bracket", () => {
+    // The case that prompted this: in the winners bracket and worth nothing.
+    expect(stillPlayingFor(at({ placement: 5 }))).toBe(false);
+    expect(stillPlayingFor(at({ placement: 7 }))).toBe(false);
+  });
+
+  it("is not the consolation bracket at all", () => {
+    expect(stillPlayingFor(at({ bracket: "consolation" }))).toBe(false);
+    // Not even its own final.
+    expect(stillPlayingFor(at({ bracket: "consolation", placement: 1 }))).toBe(false);
+  });
+
+  it("is not a team that has been knocked out", () => {
+    expect(stillPlayingFor(at({ state: "out" }))).toBe(false);
+  });
+
+  it("counts a bye, which is a place in the next round already earned", () => {
+    expect(stillPlayingFor(at({ state: "bye" }))).toBe(true);
+  });
+
+  it("gives an unresolved bracket the benefit of the doubt", () => {
+    // The same event that records a loss writes the winner into the next round,
+    // so "pending" is the bracket lagging rather than a result. Burying a team
+    // that has in fact won is the worse mistake.
+    expect(stillPlayingFor(at({ state: "pending" }))).toBe(true);
+  });
+
+  it("is false for no bracket at all", () => {
+    expect(stillPlayingFor(null)).toBe(false);
+    expect(stillPlayingFor(undefined)).toBe(false);
+  });
+});
+
+describe("a fifth-place game is grouped with the teams that are out", () => {
+  it("sits under the same heading as the consolation bracket", () => {
+    const sections = gamedaySections([
+      { leagueName: "Semi", leagueType: "Dynasty",
+        playoff: { bracket: "championship", state: "playing", round: 2, placement: null } },
+      { leagueName: "Fifth", leagueType: "Dynasty",
+        playoff: { bracket: "championship", state: "playing", round: 2, placement: 5 } },
+      { leagueName: "Consol", leagueType: "Dynasty",
+        playoff: { bracket: "consolation", state: "playing", round: 2, placement: null } },
     ]);
+
+    expect(sections).toHaveLength(2);
+    expect(sections[0].detail).toBe("Playoffs · round 2");
+    expect(sections[0].items.map((i) => i.leagueName)).toEqual(["Semi"]);
+    expect(sections[1].detail).toBe("Out of the playoffs");
+    expect(sections[1].items.map((i) => i.leagueName)).toEqual(["Fifth", "Consol"]);
+  });
+
+  it("keeps the final and the third-place game together at the top", () => {
+    const sections = gamedaySections([
+      { leagueName: "Third", leagueType: "Dynasty",
+        playoff: { bracket: "championship", state: "playing", round: 3, placement: 3,
+                   finalRound: true } },
+      { leagueName: "Final", leagueType: "Dynasty",
+        playoff: { bracket: "championship", state: "playing", round: 3, placement: 1,
+                   finalRound: true } },
+    ]);
+    expect(sections).toHaveLength(1);
+    expect(sections[0].detail).toBe("Playoffs · finals");
+    expect(sections[0].items).toHaveLength(2);
   });
 });

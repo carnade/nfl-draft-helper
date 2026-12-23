@@ -5,6 +5,24 @@
 // that has not started anybody, and a tie.
 
 /**
+ * Whether this week has been paired up at all.
+ *
+ * A bye is "no matchup_id for me, while others have one". With no matchup_id
+ * anywhere, the week has simply not been set up yet — Sleeper writes the round's
+ * pairings when it advances the bracket, and until it does every roster looks
+ * exactly like a roster on a bye.
+ *
+ * Week 16, read on 23 December: Swedish Dynasty and Fantasy Fools (2) each
+ * returned twelve rosters with `matchup_id: null` and no pairings at all, while
+ * Trötta Farsor — whose bracket Sleeper had advanced — returned six. The page
+ * called all twelve of the first two a bye, including teams that had won their
+ * way into the round and teams knocked out of it.
+ */
+export function weekIsPaired(legs) {
+  return (legs || []).some((leg) => leg && leg.matchup_id != null);
+}
+
+/**
  * The leg facing mine this round, or null when there is nobody.
  *
  * The rule that matters: **a leg with no `matchup_id` is on a bye**, and is not

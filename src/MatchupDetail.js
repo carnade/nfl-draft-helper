@@ -172,6 +172,7 @@ function MatchupDetail({
   statLines = {},
   showStatLines = false,
   onToggleStatLines,
+  soloNote = "A bye week — nobody to compare against, so this is your lineup alone.",
 }) {
   if (!detail?.mine?.length) {
     return <div className="gd-detail gd-detail-empty ss-muted">No lineup to show yet.</div>;
@@ -192,11 +193,7 @@ function MatchupDetail({
         oppName={oppName || "Opponent"}
         solo={solo}
       />
-      {solo && (
-        <p className="gd-detail-note ss-muted">
-          A bye week — nobody to compare against, so this is your lineup alone.
-        </p>
-      )}
+      {solo && <p className="gd-detail-note ss-muted">{soloNote}</p>}
 
       {detail.mine.map((mine, index) => (
         <SlotRow
