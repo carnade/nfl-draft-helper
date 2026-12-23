@@ -9,6 +9,7 @@ import {
   opponentLeg,
   recordLabel,
   remainingForStarter,
+  weekIsPaired,
 } from "./gamedayOutcome";
 import {
   bracketStatus,
@@ -244,7 +245,12 @@ function buildMatchupResult(
   // nobody. This used to search for "the other leg carrying my matchup_id",
   // which in a playoff week found another roster sitting the round out, because
   // null === null.
-  const onBye = myLeg.matchup_id == null;
+  // Two different reasons to have no opponent, and only one of them is a bye.
+  // See weekIsPaired(): until Sleeper writes a round's pairings every roster in
+  // the league carries no matchup_id, which is not twelve byes.
+  const unpaired = myLeg.matchup_id == null;
+  const onBye = unpaired && weekIsPaired(legs);
+  const notScheduled = unpaired && !weekIsPaired(legs);
   const oppLeg = opponentLeg(legs, myLeg);
 
   const myProj = myLeg.proj_points ?? 0;
@@ -340,10 +346,12 @@ function buildMatchupResult(
     myStarted: mine.started > 0,
     oppStarted: opp.started > 0,
     oppName,
-    // Said plainly rather than inferred from a null opponent, because the two
-    // are different things to show: a bye is a week this team sits out, where
-    // "no matchup data" is a week we could not read.
+    // Said plainly rather than inferred from a null opponent, because these are
+    // different things to show: a bye is a week this team sits out, "not
+    // scheduled" is a round Sleeper has not paired up yet, and "no matchup
+    // data" is a week we could not read at all.
     onBye,
+    notScheduled,
     // On the label line beside the played count, so the card says what it said
     // before plus three characters and keeps its height.
     myRecord: recordLabel(myRoster?.settings),
@@ -1151,7 +1159,7 @@ export default function Gameday() {
             )}
             {!matchup ? (
               <div className="gameday-no-matchup">No matchup data</div>
-            ) : matchup.onBye ? (
+            ) : matchup.onBye || matchup.notScheduled ? (
               /* The score still counts — it is the week's points and in a
                  best-ball playoff tournament it is what the team is judged on
                  — but there is nobody to compare it with, so it is shown on
@@ -1193,14 +1201,18 @@ export default function Gameday() {
                 <div
                   className="gd-bye-tag"
                   title={
-                    playoff?.state === "bye"
+                    matchup.notScheduled
+                      ? "Sleeper has not paired this round up yet, so there is no opponent to show. The score is this team's own."
+                      : playoff?.state === "bye"
                       ? playoff.bracket === "championship"
                         ? "A first-round bye in the championship bracket — through to the next round without playing"
                         : "Sitting out this round of the consolation bracket"
                       : "No opponent this round — the bracket sits this team out, and the score stands on its own"
                   }
                 >
-                  {playoff?.state === "bye" && playoff.bracket === "championship"
+                  {matchup.notScheduled
+                    ? "not drawn yet"
+                    : playoff?.state === "bye" && playoff.bracket === "championship"
                     ? "first-round bye"
                     : "bye round"}
                 </div>
@@ -1286,6 +1298,11 @@ export default function Gameday() {
                 <MatchupDetail
                   detail={matchup.detail}
                   oppName={matchup.oppName}
+                  soloNote={
+                    matchup.notScheduled
+                      ? "This round has not been drawn yet, so there is nobody to compare against — this is your lineup alone."
+                      : undefined
+                  }
                   statLines={statLinesRef.current?.byPlayer || {}}
                   showStatLines={showStatLines}
                   onToggleStatLines={toggleStatLines}
@@ -1332,7 +1349,7 @@ export default function Gameday() {
                 </span>
               )}
             </div>
-            {matchup && matchup.onBye ? (
+            {matchup && (matchup.onBye || matchup.notScheduled) ? (
               /* The compact row has no room for a second score anyway, so the
                  bye is the one case where it can say everything the card does:
                  the score, how much of it has been played, and that there is
@@ -1342,7 +1359,7 @@ export default function Gameday() {
                   {matchup.myLive.toFixed(2)}
                 </div>
                 <div className="gameday-list-item gd-bye-tag" style={{ gridColumn: "span 3" }}>
-                  bye round
+                  {matchup.notScheduled ? "not drawn yet" : "bye round"}
                   {matchup.myStarters > 0 && (
                     <span className="gd-played" title="Starters whose games have finished">
                       {matchup.myPlayed}/{matchup.myStarters}

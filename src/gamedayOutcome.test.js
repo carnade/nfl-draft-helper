@@ -6,6 +6,7 @@ import {
   recordLabel,
   remainingForStarter,
   starterState,
+  weekIsPaired,
 } from "./gamedayOutcome";
 
 const done = (over = {}) => ({
@@ -286,5 +287,61 @@ describe("opponentLeg", () => {
         oppLive: 0,
       })
     ).toBeNull();
+  });
+});
+
+describe("weekIsPaired", () => {
+  // Week 16, read on 23 December. Sleeper writes a round's pairings when it
+  // advances the bracket, and until then every roster in the league carries no
+  // matchup_id — which is not twelve byes.
+  //
+  //   Swedish Dynasty    12 rosters, matchup_id null on all twelve
+  //   Fantasy Fools (2)  12 rosters, matchup_id null on all twelve
+  //   Trötta Farsor      12 rosters, six pairings — bracket advanced
+  const UNPAIRED = Array.from({ length: 12 }, (_, i) => ({
+    roster_id: i + 1,
+    matchup_id: null,
+  }));
+  const PAIRED = Array.from({ length: 12 }, (_, i) => ({
+    roster_id: i + 1,
+    matchup_id: Math.floor(i / 2) + 1,
+  }));
+
+  it("is false when nothing in the league is paired", () => {
+    expect(weekIsPaired(UNPAIRED)).toBe(false);
+  });
+
+  it("is true once any pairing exists", () => {
+    expect(weekIsPaired(PAIRED)).toBe(true);
+  });
+
+  it("is true for a week with real byes in it", () => {
+    // A six-team bracket: four teams play, two sit the round out. Those two are
+    // on byes, and the week is paired.
+    const withByes = [
+      { roster_id: 1, matchup_id: 1 },
+      { roster_id: 2, matchup_id: 1 },
+      { roster_id: 3, matchup_id: null },
+      { roster_id: 4, matchup_id: null },
+    ];
+    expect(weekIsPaired(withByes)).toBe(true);
+  });
+
+  it("copes with nothing", () => {
+    expect(weekIsPaired([])).toBe(false);
+    expect(weekIsPaired(null)).toBe(false);
+    expect(weekIsPaired([null, undefined])).toBe(false);
+  });
+
+  it("is what tells a bye from a round not yet drawn", () => {
+    // The two halves of the fix, side by side: no opponent either way, and the
+    // reason is the difference.
+    const mine = { roster_id: 3, matchup_id: null };
+    expect(opponentLeg(UNPAIRED, mine)).toBeNull();
+    expect(weekIsPaired(UNPAIRED)).toBe(false);
+
+    const withByes = [{ roster_id: 1, matchup_id: 1 }, { roster_id: 2, matchup_id: 1 }, mine];
+    expect(opponentLeg(withByes, mine)).toBeNull();
+    expect(weekIsPaired(withByes)).toBe(true);
   });
 });
