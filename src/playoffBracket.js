@@ -138,14 +138,42 @@ export function bracketStatus({ winners, losers, rosterId, week, playoffWeekStar
   };
 }
 
-/** What this bracket is called. */
-function bracketName(bracket) {
-  return bracket === "championship" ? "Championship" : "Consolation";
-}
-
-// A card with something to play for comes before one without. Within a bracket
-// only — the brackets themselves are ordered by the sections.
+// A card with something to play for comes before one without. Within a group
+// only — the groups themselves are ordered by the sections.
 const STATE_ORDER = { playing: 0, bye: 1, pending: 2, out: 3 };
+
+// Placements that are still the competition: the final and the third-place
+// game. Fifth and below is a fixture, not a prize.
+const PLACEMENTS_THAT_MATTER = 3;
+
+/**
+ * Whether this team still has the title, or a podium place, to play for.
+ *
+ * Not the same question as which bracket Sleeper filed it under, which is what
+ * the page used to group by. In a six-team bracket a round-one loser does not
+ * go to the consolation bracket — it stays in the winners bracket playing off
+ * for fifth, which decides nothing. Grouping by bracket put that beside a
+ * semi-final and the real consolation bracket in a section of its own.
+ *
+ * What is left to play for:
+ *
+ *   - the road to the final: the championship bracket's ordinary rounds;
+ *   - the final itself, and the third-place game beside it;
+ *   - a bye into either, which is a place in the next round already earned.
+ *
+ * And what is not: the consolation bracket, the fifth-place game, and a team
+ * knocked out. A round the bracket has not resolved yet counts as still in it —
+ * the same event that records a loss writes the winner into the next round, so
+ * "pending" is the bracket lagging rather than a result, and burying a team that
+ * has in fact won would be the worse mistake.
+ */
+export function stillPlayingFor(status) {
+  if (!status || status.bracket !== "championship") return false;
+  if (status.state === "out") return false;
+  const placement = Number(status.placement);
+  if (placement && placement > PLACEMENTS_THAT_MATTER) return false;
+  return true;
+}
 
 /**
  * Which round a set of leagues is in, as words.
@@ -203,12 +231,13 @@ export function gamedaySections(entries = [], { typeOf, statusOf } = {}) {
   const status = statusOf || ((entry) => entry.playoff);
   const rows = Array.isArray(entries) ? entries : [];
 
-  const pick = (leagueType, bracket) =>
+  const pick = (leagueType, group) =>
     rows
       .filter((entry) => type(entry) === leagueType)
       .filter((entry) => {
         const where = status(entry);
-        return bracket ? where?.bracket === bracket : !where;
+        if (group === null) return !where;
+        return !!where && (group === "in") === stillPlayingFor(where);
       })
       .sort(
         (a, b) =>
@@ -217,10 +246,10 @@ export function gamedaySections(entries = [], { typeOf, statusOf } = {}) {
 
   const wanted = rows.some((entry) => status(entry))
     ? [
-        ["Dynasty", "championship"],
-        ["Redraft", "championship"],
-        ["Dynasty", "consolation"],
-        ["Redraft", "consolation"],
+        ["Dynasty", "in"],
+        ["Redraft", "in"],
+        ["Dynasty", "out"],
+        ["Redraft", "out"],
         // Anything with no bracket, under the heading it has always had.
         ["Dynasty", null],
         ["Redraft", null],
@@ -231,16 +260,23 @@ export function gamedaySections(entries = [], { typeOf, statusOf } = {}) {
       ];
 
   return wanted
-    .map(([leagueType, bracket]) => {
-      const items = pick(leagueType, bracket);
-      const round = roundLabel(items.map((entry) => status(entry)));
+    .map(([leagueType, group]) => {
+      const items = pick(leagueType, group);
+      // Only where it is still being played for. A round number against a team
+      // that is out says nothing it wants to know.
+      const round = group === "in" ? roundLabel(items.map((entry) => status(entry))) : null;
       return {
-        key: `${leagueType}-${bracket || "none"}`,
+        key: `${leagueType}-${group || "none"}`,
         // Two parts, because they are coloured differently: the league type is
-        // the page's own furniture, the bracket is the thing being said.
+        // the page's own furniture, the rest is the thing being said.
         title: leagueType,
-        bracket: bracket || null,
-        detail: bracket ? [bracketName(bracket), round].filter(Boolean).join(" · ") : null,
+        group: group || null,
+        detail:
+          group === "in"
+            ? ["Playoffs", round].filter(Boolean).join(" · ")
+            : group === "out"
+            ? "Out of the playoffs"
+            : null,
         items,
       };
     })
