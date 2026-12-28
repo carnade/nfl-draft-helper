@@ -116,6 +116,19 @@ function Tournaments() {
   };
 
   const handleAdvance = async (tournament) => {
+    // Asked for, because it writes. Advancing scores a finished week and makes
+    // the cut that goes with it, and an elimination cannot be undone — so a
+    // mis-click on the wrong row is not a mis-click you can take back. It is
+    // often a no-op mid-week, but "often" is not a reason to skip the question.
+    const confirmed = window.confirm(
+      `Advance "${tournament.name}" now?\n\n` +
+        'This settles the field if it is due, and scores any week that has ' +
+        'finished — making the cut that goes with it. Teams eliminated cannot ' +
+        'be brought back.\n\n' +
+        'If no week has finished since the last run, nothing happens.'
+    );
+    if (!confirmed) return;
+
     setBusyId(tournament.id);
     setNotice('');
     try {
@@ -249,25 +262,32 @@ function Tournaments() {
                       >
                         Results
                       </button>
-                      {isOrganiser && isPlayoff &&
-                        tournament.status !== 'finished' && (
-                          <button
-                            className="tournaments-admin-btn"
-                            disabled={busyId === tournament.id}
-                            onClick={() => handleAdvance(tournament)}
-                            title="Settle the field or score any finished week now, instead of waiting for Wednesday"
-                          >
-                            {busyId === tournament.id ? '…' : 'Advance'}
-                          </button>
-                        )}
+                      {/* The two that write are set apart from the one that
+                          only reads, and from each other. Results is clicked
+                          every visit; these two are clicked a handful of times
+                          a season and one of them cannot be undone, so they
+                          should not sit under the cursor that was aiming at
+                          Results. */}
                       {isOrganiser && (
-                        <button
-                          className="tournaments-admin-btn tournaments-delete-btn"
-                          disabled={busyId === tournament.id}
-                          onClick={() => handleDelete(tournament)}
-                        >
-                          Delete
-                        </button>
+                        <span className="tournaments-admin-group">
+                          {isPlayoff && tournament.status !== 'finished' && (
+                            <button
+                              className="tournaments-admin-btn"
+                              disabled={busyId === tournament.id}
+                              onClick={() => handleAdvance(tournament)}
+                              title="Settle the field or score any finished week now, instead of waiting for Wednesday. Asks first."
+                            >
+                              {busyId === tournament.id ? '…' : 'Advance'}
+                            </button>
+                          )}
+                          <button
+                            className="tournaments-admin-btn tournaments-delete-btn"
+                            disabled={busyId === tournament.id}
+                            onClick={() => handleDelete(tournament)}
+                          >
+                            Delete
+                          </button>
+                        </span>
                       )}
                     </td>
                   </tr>
